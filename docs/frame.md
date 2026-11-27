@@ -302,6 +302,7 @@ Aux lets a vehicle profile send something the spec doesn't cover without waiting
 | **Frame, v1** | `0752d3c3-ceaf-462f-a944-bcc06c57284b` | Notify, Read | Yes |
 | **Schema** | `1c9b3945-10eb-4fd0-a5a4-b9d80842380d` | Read | Yes |
 | **Device info** | `6d0adfef-8218-488a-a5f9-1ba05f422c22` | Read | Yes |
+| **Console** | `10c6ca42-2889-4c3e-aa00-25211918ec8f` | Write, Write without response, Notify | No |
 | **Control** | `4a645ea2-aa0c-4854-9c5d-e8c60b38a3b1` | Write, Notify | No. To be defined. |
 | **Stream** *(one or more)* | To be assigned | Notify | No. To be defined. |
 
@@ -315,7 +316,7 @@ In v1, a device accepts **one connection at a time**, and stops advertising whil
 
 ### Security
 
-**Frame, Schema, Device info, Stream and the Device Information Service are open.** Telemetry is read-only, and any app can subscribe without pairing, exactly as with RaceBox and RaceChrono devices.
+**Frame, Schema, Device info, Console, Stream and the Device Information Service are open.** Telemetry is read-only, and any app can subscribe without pairing, exactly as with RaceBox and RaceChrono devices. The Console accepts only commands that report, never ones that change anything.
 
 **Control requires an encrypted, bonded connection.** It will carry commands such as restart and System OFF, and a stranger's phone in the paddock shouldn't be able to send them. In practice:
 
@@ -364,6 +365,7 @@ Compact UTF-8 JSON, at most 512 bytes (one BLE long read). Three keys are common
 | `v` | Device info format version, `1` |
 | `build` | The firmware build: git revision `rev`, build time `utc`, and the `target` board |
 | `cfg` | The device's settings, as a flat object of names to strings, numbers or booleans. Free-form per device type; documented by each device. |
+| `console` | Optional: the [Console](#console) commands this device accepts over BLE, as an array of strings, such as `["D","E","V","P","n"]`. Absent when the device has no Console. |
 
 Rules:
 
@@ -384,6 +386,36 @@ The standard BLE service `0x180A`, which generic BLE tools (nRF Connect, LightBl
 | Hardware Revision | `0x2A27` | The board and hardware profile, such as `XIAO ESP32C6, 12V carrier v1.0` |
 
 A device that also emulates another protocol (Gnimu's RaceBox mode) may have to fill these with that protocol's expected values while it's in that mode. A device can only have one Device Information Service, so it always describes the mode the device is in.
+
+### Console
+
+The device's text console over BLE, for a person or a diagnostics view: the same reports its USB console prints, readable with just a phone. Generic BLE tools (nRF Connect, LightBlue) can use it as they are.
+
+- **Commands** are written to the characteristic as UTF-8 text, one command per write: a command letter, optionally followed by a space and a number, or just a number. Upper or lower case; a trailing CR or LF is ignored.
+- **Replies** come back as notifications on the same characteristic: UTF-8 text with `\n` between lines, split into notifications of at most MTU − 3 bytes. A client turns on notifications before writing a command. Every reply ends with the byte `0x04` (ASCII EOT), so a client knows it has all of it. Notifications on a connection arrive in order or not at all, so the reply needs no other framing.
+- **The first line of every reply names what it answers:** `> ` followed by the command, upper-cased and without a trailing CR or LF, such as `> D`, `> E 20` or `> 0`. A command the device doesn't recognise is echoed too, cut to 32 bytes, with any byte that isn't printable ASCII shown as `?`. [Live status](#live-status) lines start with `> n`. A client ignores a reply that answers something other than what it's waiting for.
+- **One reply at a time.** A command that arrives while a reply is still being sent, or sooner than half a second after the last, is refused with a `busy` reply, sent once the current reply has finished: its `> ` line, then exactly `busy` followed by `\n`. If several commands arrive during one reply, only the last of them is answered.
+- **Report-only.** A command that would change the device (restart, clear counters, change a setting) is refused with `not available over BLE without bonding`. Those belong to [Control](#control), which requires a bonded connection.
+- A reply in progress is dropped if the client disconnects.
+- Device info's `console` key lists the commands the device accepts, so a client can show only those.
+
+#### Commands
+
+A device with a Console gives these commands these meanings, and lists the ones it accepts in `console`:
+
+| Command | In `console` | Reply |
+|---|---|---|
+| `D` | `"D"` | The diagnostics report |
+| `E`, `E n` | `"E"` | The event log, or the last *n* events |
+| `V` | `"V"` | Version and settings |
+| `P` | `"P"` | Protocol setup for an app |
+| a number *n* | `"n"` | [Live status](#live-status) |
+
+Other commands are device-specific, and documented by that device. The text of a reply is for people: its content and layout may change between firmware versions.
+
+#### Live status
+
+A number *n* is first answered with an acknowledgement (`> 60` for `60`). Up to *n* status lines then follow, about one a second, each a separate reply: `> n`, the line, and `0x04`. A line that falls due while another reply is being sent is skipped, and still counts toward *n*. `0` stops the lines, and so does disconnecting. Its acknowledgement, `> 0`, confirms they have stopped.
 
 ### Control
 

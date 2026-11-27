@@ -13,4 +13,5 @@
 - A state byte with one meaning per value on every device: starting, running (normal operation), waiting (for an outside source it can't work without), fault. It describes the device; the valid masks describe the data.
 - One set of BLE UUIDs for every Gnimu device; Schema and Device info characteristics; the standard Device Information Service, with `Gnimu Labs` as the manufacturer.
 - One client at a time. Control requires a bonded connection, with new bonds only in a window after power-up.
+- An open Console characteristic: the device's report-only console commands over BLE, replies as notifications that name their command on the first line and end in `0x04`, and the accepted commands listed in Device info. `D`, `E`, `V`, `P` and a number (live status) mean the same on every device.
 - C++11 and Python reference encoders and decoders, a Swift reference decoder (also a Swift package), and six test vectors.
