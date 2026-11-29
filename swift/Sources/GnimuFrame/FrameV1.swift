@@ -2,8 +2,8 @@
 // Copyright 2026 Chris Halstead
 // SPDX-License-Identifier: Apache-2.0
 
-// Reference decoder for the Gnimu frame, v1, in plain Swift with no platform
-// dependencies. The layout itself (offsets, types, scales) is in
+// Reference decoder for the Gnimu protocol frame, v1, in plain Swift with no
+// platform dependencies. The layout itself (offsets, types, scales) is in
 // LayoutV1.swift, which is generated from spec/frame-v1.json.
 //
 // Types are marked `nonisolated` so the files also work copied into an app that

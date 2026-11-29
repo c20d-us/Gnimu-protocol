@@ -2,7 +2,7 @@
 # Copyright 2026 Chris Halstead
 # SPDX-License-Identifier: Apache-2.0
 
-"""Reference encoder and decoder for the Gnimu frame, driven by spec/frame-v1.json.
+"""Reference encoder and decoder for the Gnimu protocol frame, from spec/frame-v1.json.
 
 Values are in the units the spec lists (degrees, km/h, g, ...). Encoding
 multiplies by the field's scale, rounds half away from zero, and saturates to

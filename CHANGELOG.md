@@ -2,7 +2,7 @@
 
 ## v1 (in progress, unreleased)
 
-- The Gnimu frame: 140 bytes: an 8-byte header, then GNSS, IMU, vehicle and power blocks holding 52 fields.
+- The Gnimu protocol frame: 140 bytes: an 8-byte header, then GNSS, IMU, vehicle and power blocks holding 52 fields.
 - Each block starts with its own valid mask (bit *n* is the block's *n*th field) and ends with spare bytes; fields added later take the next bit.
 - A capabilities byte for the blocks a device fills, and per-block fill masks in the schema for the fields it provides.
 - GNSS: position, altitude, speed, heading, accuracies, PDOP, fix, satellites, a UTC timestamp, time accuracy, and the epoch age that places each fix on the device's clock.

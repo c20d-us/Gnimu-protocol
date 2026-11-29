@@ -1,4 +1,4 @@
-# Gnimu frame, v1 (in progress)
+# Gnimu protocol frame, v1 (in progress)
 
 > [!NOTE]
 > **In progress.** This is one telemetry frame for the whole Gnimu family: Gnimu (GNSS+IMU), Gnimu-CAN (vehicle data), and potentially an all-in-one device that merges them into one stream. v1 is complete enough to implement, but it isn't published and nothing depends on it yet, so it can still change as Gnimu-CAN's implementation turns things up. The [versioning rules](#versioning) apply once v1 is released. The Control and Stream characteristics are still to be defined.
