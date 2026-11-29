@@ -68,7 +68,7 @@
           "name": "Valid mask",
           "offset": 8,
           "type": "mask16",
-          "unit": "bit n set: the block's nth field holds a real value"
+          "unit": "bit n set: the field on bit n holds a real value"
         },
         {
           "bit": 0,
@@ -217,7 +217,7 @@
           "name": "Valid mask",
           "offset": 56,
           "type": "mask8",
-          "unit": "bit n set: the block's nth field holds a real value"
+          "unit": "bit n set: the field on bit n holds a real value"
         },
         {
           "bit": 0,
@@ -294,7 +294,7 @@
           "name": "Valid mask",
           "offset": 71,
           "type": "mask32",
-          "unit": "bit n set: the block's nth field holds a real value"
+          "unit": "bit n set: the field on bit n holds a real value"
         },
         {
           "bit": 0,
@@ -593,7 +593,7 @@
           "name": "Valid mask",
           "offset": 133,
           "type": "mask8",
-          "unit": "bit n set: the block's nth field holds a real value"
+          "unit": "bit n set: the field on bit n holds a real value"
         },
         {
           "bit": 0,

@@ -68,6 +68,12 @@ class EncodingTest(unittest.TestCase):
         self.assertEqual(gnimu_frame.to_raw(self.fields["steering_angle"], 12.25), 123)
         self.assertEqual(gnimu_frame.to_raw(self.fields["steering_angle"], -12.25), -123)
 
+    def test_aux_values_are_raw_but_rounded(self):
+        # Same rule as every other field, and as the C++ encoder.
+        self.assertEqual(gnimu_frame.to_raw(self.fields["aux_1"], 2.5), 3)
+        self.assertEqual(gnimu_frame.to_raw(self.fields["aux_1"], -2.7), -3)
+        self.assertEqual(gnimu_frame.to_raw(self.fields["aux_1"], 40000), 32767)
+
     def test_saturates_instead_of_wrapping(self):
         self.assertEqual(gnimu_frame.to_raw(self.fields["yaw_rate"], 5000), 32767)
         self.assertEqual(gnimu_frame.to_raw(self.fields["yaw_rate"], -5000), -32768)

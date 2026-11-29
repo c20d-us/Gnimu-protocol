@@ -1,4 +1,4 @@
-// swift-tools-version: 5.9
+// swift-tools-version: 6.1
 // Gnimu protocol - one telemetry frame for the Gnimu family
 // Copyright 2026 Chris Halstead
 // SPDX-License-Identifier: Apache-2.0

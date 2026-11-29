@@ -135,7 +135,7 @@ It describes the device's potential, not its current state: a GNSS device withou
 |---|---|---|---|---|
 | 0 | Unknown | Not set; a client treats it as "no information" | | |
 | 1 | Starting | Booting; data isn't expected yet | Starting | Starting |
-| 2 | Running | Normal operation | Running, collecting data from the GNSS and IMU (if present), even if the data is not yet valid | Polling: an ECU is answering or broadcasting |
+| 2 | Running | Normal operation | Running, collecting data from the GNSS and IMU (if present), even if the data is not yet valid | Reading the vehicle: an ECU is answering polls or broadcasting |
 | 3 | Waiting | Up, but waiting for an outside source it can't do its job without | Not used | Waiting for the vehicle to respond or broadcast |
 | 4 | Fault | Failed and not retrying | Fault | Fault |
 | 5–255 | Reserved | | | |
@@ -330,7 +330,7 @@ The layout is fixed, so the schema only has to say what varies by device: which 
 
 ```json
 {"v":1,"d":"Gnimu-CAN","r":20,
- "fill":{"vehicle":3,"power":1},
+ "fill":{"vehicle":33554435,"power":1},
  "aux":{"aux_1":{"k":"Ethanol content","u":"%","s":10}}}
 ```
 
@@ -342,7 +342,7 @@ The layout is fixed, so the schema only has to say what varies by device: which 
 | `fill` | A **fill mask** per block the device fills, keyed by block name (`gnss`, `imu`, `vehicle`, `power`). Same bit layout as the block's valid mask, but it says which fields the device can provide at all, not which hold a value right now. Blocks the device doesn't fill are left out. |
 | `aux` | Aux field definitions, keyed by field (`aux_1` to `aux_4`): name `k`, unit `u`, scale `s` |
 
-A client compares the two masks field by field: fill bit and valid bit set, show the value; fill bit set but valid bit clear, the device has this field but not right now; fill bit clear, the device never provides it. In the example, Gnimu-CAN fills engine speed and throttle position (vehicle bits 0 and 1) and the supply voltage (power bit 0).
+A client compares the two masks field by field: fill bit and valid bit set, show the value; fill bit set but valid bit clear, the device has this field but not right now; fill bit clear, the device never provides it. In the example, Gnimu-CAN fills engine speed, throttle position and Aux 1 (vehicle bits 0, 1 and 25, so 0x2000003) and the supply voltage (power bit 0). An aux field the schema defines has its fill bit set too; the definition says what it means, the fill bit says the device provides it.
 
 Fill masks describe the device as it's currently set up, not just its build: a device may clear bits for fields it has found unavailable, such as PIDs a car doesn't support.
 
@@ -352,7 +352,7 @@ A device's console can print the same information as an app-setup table: the ser
 
 What the device is and how it's set up: the build it runs and its current settings. The [Schema](#schema) is for software reading the frame; Device info is for people and diagnostics, and for tools that show or, later, change a device's settings. It's the same information the device's `V` console command prints.
 
-Compact UTF-8 JSON, at most 512 bytes (one BLE long read). Three keys are common to every device; everything under `cfg` is device-specific:
+Compact UTF-8 JSON, at most 512 bytes (one BLE long read). Three keys are common to every device, plus an optional `console`; everything under `cfg` is device-specific:
 
 ```json
 {"v":1,
@@ -393,7 +393,7 @@ The device's text console over BLE, for a person or a diagnostics view: the same
 
 - **Commands** are written to the characteristic as UTF-8 text, one command per write: a command letter, optionally followed by a space and a number, or just a number. Upper or lower case; a trailing CR or LF is ignored.
 - **Replies** come back as notifications on the same characteristic: UTF-8 text with `\n` between lines, split into notifications of at most MTU − 3 bytes. A client turns on notifications before writing a command. Every reply ends with the byte `0x04` (ASCII EOT), so a client knows it has all of it. Notifications on a connection arrive in order or not at all, so the reply needs no other framing.
-- **The first line of every reply names what it answers:** `> ` followed by the command, upper-cased and without a trailing CR or LF, such as `> D`, `> E 20` or `> 0`. A command the device doesn't recognise is echoed too, cut to 32 bytes, with any byte that isn't printable ASCII shown as `?`. [Live status](#live-status) lines start with `> n`. A client ignores a reply that answers something other than what it's waiting for.
+- **The first line of every reply names what it answers:** `> ` followed by the command, upper-cased and without a trailing CR or LF, such as `> D`, `> E 20` or `> 0`. A command the device doesn't recognise is echoed too, cut to 32 bytes, with any byte that isn't printable ASCII shown as `?`. [Live status](#live-status) lines start with `> n`: a literal lower-case `n`, not the number, so they can't be mistaken for an echo. A client ignores a reply that answers something other than what it's waiting for.
 - **One reply at a time.** A command that arrives while a reply is still being sent, or sooner than half a second after the last, is refused with a `busy` reply, sent once the current reply has finished: its `> ` line, then exactly `busy` followed by `\n`. If several commands arrive during one reply, only the last of them is answered.
 - **Report-only.** A command that would change the device (restart, clear counters, change a setting) is refused with `not available over BLE without bonding`. Those belong to [Control](#control), which requires a bonded connection.
 - A reply in progress is dropped if the client disconnects.
@@ -415,7 +415,7 @@ Other commands are device-specific, and documented by that device. The text of a
 
 #### Live status
 
-A number *n* is first answered with an acknowledgement (`> 60` for `60`). Up to *n* status lines then follow, about one a second, each a separate reply: `> n`, the line, and `0x04`. A line that falls due while another reply is being sent is skipped, and still counts toward *n*. `0` stops the lines, and so does disconnecting. Its acknowledgement, `> 0`, confirms they have stopped.
+A number *n* is first answered with an acknowledgement (`> 60` for `60`). Up to *n* status lines then follow, about one a second, each a separate reply: `> n` (the letter), the line, and `0x04`. A line that falls due while another reply is being sent is skipped, and still counts toward *n*. `0` stops the lines, and so does disconnecting. Its acknowledgement, `> 0`, confirms they have stopped.
 
 ### Control
 

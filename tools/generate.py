@@ -248,13 +248,17 @@ def swift_vectors(spec, vectors):
     return "\n".join(out)
 
 
-def vectors_inc(vectors):
+def vectors_inc(spec, vectors):
+    """The vectors as C++ data: each value as set, and what decoding the
+    vector's bytes gives under the Python reference (rounded to the field's
+    scale, saturated to its type), so the C++ decoder is checked exactly."""
     out = ["// " + BANNER.replace("spec/frame-v1.json", "vectors/v1.json"),
            "// SPDX-License-Identifier: Apache-2.0", ""]
     for i, v in enumerate(vectors):
+        _, decoded = gnimu_frame.decode(bytes.fromhex(v["hex"]), spec)
         out.append("static const VectorValue kVector%dValues[] = {" % i)
         for key, value in v["values"].items():
-            out.append("    {Field::%s, %r}," % (camel(key), float(value)))
+            out.append("    {Field::%s, %r, %r}," % (camel(key), float(value), float(decoded[key])))
         out.append("};")
     out.append("static const Vector kVectors[] = {")
     for i, v in enumerate(vectors):
@@ -333,7 +337,7 @@ def main(argv):
         md_now = f.read()
     outputs = {
         LAYOUT_H: layout_header(spec),
-        VECTORS_INC: vectors_inc(vectors),
+        VECTORS_INC: vectors_inc(spec, vectors),
         SWIFT_LAYOUT: swift_layout(spec),
         SWIFT_VECTORS: swift_vectors(spec, vectors),
         FRAME_MD: frame_md(spec, md_now),

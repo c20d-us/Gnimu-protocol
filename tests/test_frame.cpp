@@ -14,9 +14,11 @@ using namespace gnimu_frame::v1;
 
 namespace {
 
+// `value` is what the vector sets; `decoded` is what its bytes decode to.
 struct VectorValue {
   Field field;
   double value;
+  double decoded;
 };
 
 struct Vector {
@@ -63,12 +65,19 @@ void testVector(const Vector &v) {
   check(dec.state() == v.state, v.name, "state");
   for (size_t i = 0; i < v.count; i++) {
     check(dec.valid(v.values[i].field), v.name, "valid bit");
+    check(dec.value(v.values[i].field) == v.values[i].decoded, v.name, "decoded value");
+  }
+  // Every field the vector doesn't set reads as not valid.
+  for (uint8_t f = 0; f < kFieldCount; f++) {
+    bool set = false;
+    for (size_t i = 0; i < v.count; i++) set = set || static_cast<uint8_t>(v.values[i].field) == f;
+    if (!set) check(!dec.valid(static_cast<Field>(f)), v.name, "unset field marked valid");
   }
 }
 
 void testDecoderUnits() {
   Encoder enc;
-  enc.begin(0, 0, 3, 2);
+  enc.begin(0, 0, kCapGnss | kCapImu | kCapVehicle, 2);
   enc.set(Field::AccelY, -0.85);
   enc.set(Field::Latitude, 47.6205063);
   enc.set(Field::Gear, -1);

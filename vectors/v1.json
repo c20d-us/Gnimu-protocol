@@ -15,7 +15,7 @@
   },
   {
     "name": "gnimu-can-running",
-    "description": "Gnimu-CAN polling RPM and throttle; RPM just updated, throttle repeated.",
+    "description": "Gnimu-CAN running: engine speed, throttle, two temperatures and the supply voltage.",
     "header": {
       "device_time_ms": 734120,
       "sequence": 201,

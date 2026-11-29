@@ -6,7 +6,8 @@
 
 Values are in the units the spec lists (degrees, km/h, g, ...). Encoding
 multiplies by the field's scale, rounds half away from zero, and saturates to
-the field's type. Aux fields have no fixed scale, so they take raw integers.
+the field's type. Aux fields have no fixed scale, so their value is taken as
+raw, and still rounded and saturated.
 """
 
 import json
@@ -52,7 +53,7 @@ def to_raw(field, value):
     if field["type"] == "f64":
         return float(value)
     scale = field["scale"]
-    raw = _round_half_away(value * scale) if scale is not None else int(value)
+    raw = _round_half_away(value * scale if scale is not None else value)
     return max(lo, min(hi, raw))
 
 
