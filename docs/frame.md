@@ -357,7 +357,7 @@ Compact UTF-8 JSON, at most 512 bytes (one BLE long read). Three keys are common
 ```json
 {"v":1,
  "build":{"rev":"7f7efe5f4d6a","utc":"2026-10-30T17:27:43Z","target":"esp32c6"},
- "cfg":{"vehicle":"obd2","can":"auto 500/250","emit_hz":20,"run_v":13.2,"cutoff_v":11.8}}
+ "cfg":{"vehicle":"obd2","can":"auto 500/250","emit_hz":20,"run_v":13.2}}
 ```
 
 | Key | Meaning |
