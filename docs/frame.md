@@ -1,7 +1,7 @@
 # Gnimu protocol frame, v1 (in progress)
 
 > [!NOTE]
-> **In progress.** This is one telemetry frame for the whole Gnimu family: Gnimu (GNSS+IMU), Gnimu-CAN (vehicle data), and potentially an all-in-one device that merges them into one stream. v1 is complete enough to implement, and Gnimu-CAN uses it now (from v0.1.0), but v1 isn't published yet, so it can still change as Gnimu-CAN's implementation turns things up. The [versioning rules](#versioning) apply once v1 is released. The Control and Stream characteristics are still to be defined.
+> **In progress.** This is one telemetry frame for the whole Gnimu family: Gnimu (GNSS+IMU), Gnimu-CAN (vehicle data), and potentially an all-in-one device that merges them into one stream. v1 is complete enough to implement, and Gnimu-CAN uses it now (from v0.1.0), but v1 isn't published yet, so it can still change as Gnimu-CAN's implementation turns things up. The [versioning rules](#versioning) apply once v1 is released.
 
 ## The idea
 
@@ -43,7 +43,7 @@ GNSS sets the pace. While a client is subscribed:
 - **If GNSS solutions stop arriving, the device stops sending.** For lap timing, IMU and vehicle data without GNSS are of no use, so a GNSS device never sends frames paced by its own clock. A receiver without a fix still produces a solution every period, so "no fix yet" doesn't stop the frames: it shows in the fix type and the GNSS valid bits.
 - **A device without GNSS** (Gnimu-CAN) sends at a fixed rate of its own choosing, whether or not anything changed, with each field carrying its latest value. Apps like AutoX Data Logger align it to their own GNSS source's cadence, so the rate should be at or above that source's rate.
 
-Data that genuinely needs a higher rate than this, such as the IMU's full sample rate, goes on a [stream characteristic](#streams), not into the frame.
+The frame isn't meant for data that genuinely needs a higher rate than this, such as the IMU's full sample rate; v1 has no place for it.
 
 At 140 bytes and 30 Hz, the frame is about 4.2 kB/s.
 
@@ -85,7 +85,7 @@ The IMU values are in the vehicle frame, after the device's mounting correction 
 
 The IMU fields are assumed to be a device's **filtered** output, not raw values, unless explicitly designated as such in the device's documentation. How a device filters is its own business and isn't part of the protocol.
 
-If raw IMU data at the sensor's full rate (100Hz, 400Hz, or higher) is to be sent, it belongs on a [stream characteristic](#streams).
+Raw IMU data at the sensor's full rate (100Hz, 400Hz, or higher) doesn't belong in the frame, and v1 has no place for it.
 
 ---
 
@@ -303,8 +303,7 @@ Aux lets a vehicle profile send something the spec doesn't cover without waiting
 | **Schema** | `1c9b3945-10eb-4fd0-a5a4-b9d80842380d` | Read | Yes |
 | **Device info** | `6d0adfef-8218-488a-a5f9-1ba05f422c22` | Read | Yes |
 | **Console** | `10c6ca42-2889-4c3e-aa00-25211918ec8f` | Write, Write without response, Notify | No |
-| **Control** | `4a645ea2-aa0c-4854-9c5d-e8c60b38a3b1` | Write, Notify | No. To be defined. |
-| **Stream** *(one or more)* | To be assigned | Notify | No. To be defined. |
+| **Control** | `4a645ea2-aa0c-4854-9c5d-e8c60b38a3b1` | Write, Notify | No |
 
 Every Gnimu device also provides the standard BLE **Device Information Service** (`0x180A`), described [below](#device-information-service).
 
@@ -312,17 +311,17 @@ The device advertises the service UUID. The advertised name is the device type p
 
 ### One client at a time
 
-In v1, a device accepts **one connection at a time**, and stops advertising while connected. The sequence number therefore describes what that one client has received. When the client disconnects, the device advertises again.
+A device accepts **one connection at a time**, and stops advertising while connected. The sequence number therefore describes what that one client has received. When the client disconnects, the device advertises again.
 
 ### Security
 
-**Frame, Schema, Device info, Console, Stream and the Device Information Service are open.** Telemetry is read-only, and any app can subscribe without pairing, exactly as with RaceBox and RaceChrono devices. The Console accepts only commands that report, never ones that change anything.
+**Frame, Schema, Device info, Console and the Device Information Service are open.** Telemetry is read-only, and any app can subscribe without pairing, exactly as with RaceBox and RaceChrono devices. The Console accepts only commands that report, never ones that change anything.
 
-**Control requires an encrypted, bonded connection.** It will carry commands such as restart and System OFF, and a stranger's phone in the paddock shouldn't be able to send them. In practice:
+**Control requires an encrypted, bonded connection.** It carries commands such as restart and System OFF, and a stranger's phone in the paddock shouldn't be able to send them. In practice:
 
 - The phone's operating system only asks to pair when an app first touches a protected characteristic. Apps that only read the frame never touch Control, so they never see a pairing prompt.
 - Gnimu devices have no screen or buttons, so pairing is BLE "Just Works": one tap on the phone's prompt, no PIN. After that the phone is bonded and reconnects silently.
-- Just Works on its own would let any phone pair. So a device accepts **new** bonds only during a short window after it powers up (or when asked from its console). A phone already bonded can use Control at any time; a new one has to pair while the device's owner is plainly in control of it.
+- Just Works on its own would let any phone pair. So a device accepts **new** bonds only during a short [bonding window](#bonding) after it powers up, or when asked. A phone already bonded can use Control at any time; a new one has to pair while the device's owner is plainly in control of it.
 
 ### Schema
 
@@ -352,7 +351,7 @@ A device's console can print the same information as an app-setup table: the ser
 
 What the device is and how it's set up: the build it runs and its current settings. The [Schema](#schema) is for software reading the frame; Device info is for people and diagnostics, and for tools that show or, later, change a device's settings. It's the same information the device's `V` console command prints.
 
-Compact UTF-8 JSON, at most 512 bytes (one BLE long read). Three keys are common to every device, plus an optional `console`; everything under `cfg` is device-specific:
+Compact UTF-8 JSON, at most 512 bytes (one BLE long read). Three keys are common to every device, plus optional `console` and `control`; everything under `cfg` is device-specific:
 
 ```json
 {"v":1,
@@ -366,6 +365,7 @@ Compact UTF-8 JSON, at most 512 bytes (one BLE long read). Three keys are common
 | `build` | The firmware build: git revision `rev`, build time `utc`, and the `target` board |
 | `cfg` | The device's settings, as a flat object of names to strings, numbers or booleans. Free-form per device type; documented by each device. |
 | `console` | Optional: the [Console](#console) commands this device accepts over BLE, as an array of strings, such as `["D","E","V","P","n"]`. Absent when the device has no Console. |
+| `control` | Optional: the [Control](#control) commands this device accepts, as an array of strings, such as `["R","O","C","B","U"]`. Absent when the device has no Control. |
 
 Rules:
 
@@ -419,11 +419,50 @@ A number *n* is first answered with an acknowledgement (`> 60` for `60`). Up to 
 
 ### Control
 
-To be defined, under the [security rule](#security) above. It's where Gnimu's device commands (restart, re-trim, System OFF) would move from the RaceBox RX characteristic, and where a client could change settings such as the frame rate.
+Commands that change the device: restart, System OFF, clearing counters, and managing bonds. It works like the [Console](#console), but only over an encrypted, bonded connection (see [Security](#security)), and its replies are short and fixed, for software to act on.
 
-### Streams
+- **Bonded only.** Writing to Control, or turning on its notifications, requires an encrypted connection with a bonded client. An unbonded client gets the ATT error *Insufficient Authentication*, which makes the phone's operating system offer to pair. Pairing succeeds only while the device's [bonding window](#bonding) is open.
+- **Commands** are written as UTF-8 text, one command per write, in the Console's form: a command letter, optionally followed by a space and a number. Upper or lower case; a trailing CR or LF is ignored. The letters are the same as on the device's USB console, so `R` restarts the device from either.
+- **Replies** are notifications on Control, framed as on the Console: the `> ` line naming the command, the result, and `0x04`. The result is exactly one of:
 
-To be defined when the first one is built (e.g., the IMU at full sample rate). Each notification carries a batch of samples, stamped with the device time of the first sample and the sample period, so a client can place every sample exactly.
+| Result | Meaning |
+|---|---|
+| `ok` | Done, or for a command that ends the connection, about to be done |
+| `confirm` | The command erases something; send it again within 10 seconds to go ahead (see [below](#confirming)) |
+| `busy` | Refused because it came too soon, as on the Console |
+| `error ` and a reason | Refused, such as `error unrecognised command` or `error not available` |
+
+A reason is lower-case ASCII, for people; a client acts on the result word, not the reason.
+
+- **One reply at a time,** with the same half-second spacing and `busy` rule as the Console.
+- **Device info lists the commands** under a `control` key, as an array of strings, such as `["R","O","C","B","U"]`, so a client can offer only those. The key is absent when the device has no Control.
+- **No other characteristic of the Gnimu service accepts commands that change the device.** Gnimu's RaceBox mode, which takes commands on the RaceBox RX characteristic, is a different protocol and outside this spec.
+
+#### Commands
+
+A device with Control gives these commands these meanings, and lists the ones it accepts in `control`:
+
+| Command | Action | Reply |
+|---|---|---|
+| `R` | Restart the device | `ok`, then the device restarts |
+| `O` | Enter System OFF, on devices that have it; it stays off until its switch or USB is cycled | `ok`, then the device turns off |
+| `C` | Clear the statistics counters, so the next diagnostics report covers only what happens from now on | `ok` |
+| `B` | Open the [bonding window](#bonding), so another phone can pair | `ok` |
+| `U` | Forget every bond, including this client's | `confirm`; repeated, `ok`, then the device disconnects |
+
+Other commands are device-specific and documented by that device, such as Gnimu's `T` (re-trim the IMU) and `G` (reset the GNSS receiver). Changing settings, such as the frame rate, isn't defined yet.
+
+**A command that ends the connection replies first.** For `R`, `O` and a confirmed `U`, the device sends the whole reply, then waits at least 250 ms before acting, so the client receives it. The client should then expect the disconnect, not treat it as a fault.
+
+#### Confirming
+
+A command that erases something (`U`, and device-specific ones such as Gnimu's `G`) takes two writes. The first gets `confirm` and does nothing else. The same command again within 10 seconds goes ahead and gets `ok`. Any other command in between, or running out the 10 seconds, cancels it, and the next write of that command starts over. A client asks its user before sending the second.
+
+#### Bonding
+
+The bonding window is when a device accepts a **new** bond. It opens for 2 minutes when the device powers up, and again when asked: by `B` over Control from a client that's already bonded, or from the device's USB console. Outside it, the device rejects pairing requests. A client that's already bonded can use Control at any time.
+
+How many bonds a device keeps is its own business, as long as it keeps at least four. When it has no room left, it refuses new bonds until bonds are cleared, by `U` or from the USB console, rather than silently replacing one.
 
 ### Other transports
 
@@ -448,8 +487,3 @@ The service UUID never changes. The version number is in the header and the sche
 ## Setting up AutoX Data Logger
 
 Enter the service UUID and the v1 frame UUID from the table above, set the packet length to **140**, and add up to four fields from the tables above, with the type, offset and scale as listed. The same settings work on every Gnimu device; fields a device doesn't fill read 0.
-
-## Open questions
-
-1. **Stream format,** once the first stream is needed.
-2. **Multiple clients.** v1 devices accept one client at a time. Serving a phone and a dash display at once would need the sequence number per subscription.

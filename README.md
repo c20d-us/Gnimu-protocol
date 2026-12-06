@@ -17,7 +17,7 @@ The Gnimu protocol defines how Gnimu-family devices stream telemetry over BLE (B
 At its core is one fixed-layout frame, used by every device. Every field has an offset, type, scale and meaning. Every device also uses the same BLE UUIDs, so an app set up for one Gnimu device works with all of them. A device fills the blocks it has and leaves the rest zero and marked invalid. A single published table is enough to read any Gnimu device, in a Gnimu tool or in any app that maps fields by byte offset, such as [AutoX Data Logger](https://autoxdrivermod.com)'s custom BLE sensor.
 
 > [!NOTE]
-> **In progress.** v1 is complete enough to implement, with reference implementations and test vectors, but it isn't published yet, so it can still change. [Gnimu-CAN](https://github.com/c20d-us/Gnimu-CAN) sends it, [Gnimu](https://github.com/c20d-us/Gnimu) can be built to send it, and [Gnimu Monitor](https://github.com/c20d-us/Gnimu-Monitor) reads it. The Console characteristic is defined; the Control and Stream characteristics are still to be defined.
+> **In progress.** v1 is complete enough to implement, with reference implementations and test vectors, but it isn't published yet, so it can still change. [Gnimu-CAN](https://github.com/c20d-us/Gnimu-CAN) sends it, [Gnimu](https://github.com/c20d-us/Gnimu) can be built to send it, and [Gnimu Monitor](https://github.com/c20d-us/Gnimu-Monitor) reads it.
 
 ---
 
