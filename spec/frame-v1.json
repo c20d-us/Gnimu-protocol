@@ -491,7 +491,7 @@
           "offset": 111,
           "type": "u16",
           "scale": 100,
-          "unit": "V: the vehicle supply, or the battery on battery devices"
+          "unit": "V: the fixed supply, or the battery on battery devices"
         },
         {
           "bit": 1,

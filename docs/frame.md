@@ -1,7 +1,7 @@
 # Gnimu protocol frame, v1 (in progress)
 
 > [!NOTE]
-> **In progress.** This is the telemetry frame definition for the whole Gnimu family of data acquisition devices: Gnimu (GNSS+IMU), Gnimu-CAN (vehicle data), and potentially an all-in-one device that merges them into one stream. v1 is complete enough to implement, and Gnimu-CAN uses it now (from v0.1.0), but v1 isn't published yet, so it can still change as Gnimu-CAN's implementation turns things up. The [versioning rules](#versioning) apply once v1 is released.
+> **In progress.** This is the telemetry frame definition for the whole Gnimu family of data acquisition devices: Gnimu (GNSS+IMU), Gnimu-CAN (vehicle data), and potentially an all-in-one device that merges them into one stream. v1 is complete enough to implement, and Gnimu-CAN is adopting it (Gnimu-CAN v0.1.0 sends an earlier 140-byte draft; see the [changelog](../CHANGELOG.md)), but v1 isn't published yet, so it can still change as Gnimu-CAN's implementation turns things up. The [versioning rules](#versioning) apply once v1 is released.
 
 ## The idea
 
@@ -38,7 +38,7 @@ The frame doesn't say which zeros are real. Where that matters, a client can rea
 
 - **Fields the device never provides** are clearly delineated in the [schema's](#schema) fill masks.
 - **GNSS fields** follow the fix type and the receiver's status (see [GNSS](#gnss)).
-- **The device as a whole** being up but without its data source(s) (i.e., Gnimu-CAN waiting for the car) is in the [device state](#header).
+- **The device as a whole** being up but without its data source(s) (e.g., Gnimu-CAN waiting for the car) is in the [device state](#header).
 
 If a single field goes missing while its source works, such as one PID that a car stops answering, it will read 0 like any other missing value.
 
@@ -219,7 +219,7 @@ Standard channels with fixed meanings, regardless of whether the source is an OB
 
 **Mode 0x01 PID** names the OBD-II Service 0x01 PID that measures the same quantity, to pin down what a field means. It isn't necessarily where the value comes from. A manufacturer identifier or a value read off the bus fills the same field. The units match, though the resolution may not. Fields marked with "—" have no Service 0x01 equivalent and can come only from manufacturer data.
 
-**Boost** is either as how the vehicle directly reports it, or as computed by the device from manifold and barometric pressure.
+**Boost** is the value directly reported by the vehicle (if available), or a value computed from manifold and barometric pressure values.
 
 **The vehicle's own yaw rate and accelerations** come from the car's stability-control sensors. They're separate from the IMU block, which is the device's own sensor, so a device with both sends both.
 
@@ -325,7 +325,7 @@ The data is compact UTF-8 JSON, at most 512 bytes (one BLE long read). Three key
 | `v` | Device info format version, `1` |
 | `build` | The firmware build: git revision `rev`, build time `utc`, and the `target` board |
 | `cfg` | The device's settings, as a flat object of names to strings, numbers or booleans. Free-form per device type, documented by each device. |
-| `console` | Optional: the [Console](#console) commands this device accepts over BLE, as an array of strings, such as `["D","E","V","P","n"]`. Absent when the device has no Console. |
+| `console` | Optional: the [Console](#console) commands this device accepts over BLE, as an array of strings, such as `["D","E","E 10","V","P","20"]`. Absent when the device has no Console. |
 | `control` | Optional: the [Control](#control) commands this device accepts, as an array of strings, such as `["R","O","C","B","U"]`. Absent when the device has no Control. |
 
 Rules:
@@ -367,7 +367,7 @@ A device with a Console gives these commands these meanings, and lists the ones 
 | Command | In `console` | Reply |
 |---|---|---|
 | `D` | `"D"` | The diagnostics report |
-| `E`, `E n` | `"E"` `"E 10"` | The event log, or the last *n* events |
+| `E`, `E n` | `"E"`, `"E 10"` | The event log, or the last *n* events |
 | `V` | `"V"` | Version and settings |
 | `P` | `"P"` | Protocol setup for an app |
 | a number *n* | `"20"` | [Live status](#live-status) |

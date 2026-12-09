@@ -267,7 +267,7 @@ def md_pid(f):
 def md_table(spec, block):
     # A block with any OBD-II PIDs gets a column for them.
     pids = any("obd2_pid" in f for f in block["fields"])
-    extra = (" Mode 01 PID |", "---|") if pids else ("", "")
+    extra = (" Mode 0x01 PID |", "---|") if pids else ("", "")
     rows = ["| Bit | Offset | Type | Scale | Field | Unit |" + extra[0], "|---|---|---|---|---|---|" + extra[1]]
     for f in block["fields"]:
         cell = (" %s |" % md_pid(f)) if pids else ""
