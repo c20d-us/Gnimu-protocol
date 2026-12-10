@@ -1,11 +1,11 @@
 # Gnimu protocol frame, v1 (in progress)
 
 > [!NOTE]
-> **In progress.** This is one telemetry frame for the whole Gnimu family: Gnimu (GNSS+IMU), Gnimu-CAN (vehicle data), and potentially an all-in-one device that merges them into one stream. v1 is complete enough to implement, and Gnimu-CAN uses it now (from v0.1.0), but v1 isn't published yet, so it can still change as Gnimu-CAN's implementation turns things up. The [versioning rules](#versioning) apply once v1 is released.
+> **In progress.** This is the telemetry frame definition for the whole Gnimu family of data acquisition devices: Gnimu (GNSS+IMU), Gnimu-CAN (vehicle data), and potentially an all-in-one device that merges them into one stream. v1 is complete enough to implement, and Gnimu-CAN is adopting it (Gnimu-CAN v0.1.0 sends an earlier 140-byte draft; see the [changelog](../CHANGELOG.md)), but v1 isn't published yet, so it can still change as Gnimu-CAN's implementation turns things up. The [versioning rules](#versioning) apply once v1 is released.
 
 ## The idea
 
-**One fixed layout, the same on every device.** Every field has one offset, type, scale and meaning, everywhere. E.g., Latitude is always at offset 10, RPM always at offset 75, etc. A device fills the blocks it's capable of, and sends every other field as 0 with its valid bit clear.
+**One fixed layout, the same on every device.** Every field has one offset, type, scale and meaning, everywhere. E.g., Latitude is always at offset 6, RPM always at offset 64, etc. A device fills the blocks it's capable of, and sends every other field as 0.
 
 This makes one published table enough for everything:
 
@@ -13,7 +13,7 @@ This makes one published table enough for everything:
 - **Gnimu tools** (such as Gnimu Monitor) parse one format.
 - **An all-in-one device** is just a device that fills every block. Nothing about the frame changes.
 
-It's built to what fixed-layout consumers can read, and it's extended only in ways they'll ignore: fields an app isn't told to map, and characteristics it doesn't subscribe to.
+It's built to what fixed-layout consumers can read, and nothing more: no validity flags, no spare bytes or multi-value packed bytes. Anything a Gnimu tool needs beyond the fields themselves comes from the [schema](#schema), which apps that only map fields never read.
 
 ---
 
@@ -21,7 +21,7 @@ It's built to what fixed-layout consumers can read, and it's extended only in wa
 
 These apply to the frame and every field, because any field may be mapped by an app.
 
-- **Fixed length: 140 bytes.** Every notification is exactly this long. Fixed-layout consumers drop any other length, so the length is part of the spec version and never changes within it.
+- **Fixed length: 115 bytes.** Every notification is exactly this long. Fixed-layout consumers drop any other length, so the length is part of the spec version and never changes within it.
 - **Little-endian**, two's-complement signed values.
 - **Types** only from what fixed-layout consumers support: `u8`, `i16`, `u16`, `i32`, `f64`.
 - **One value per field.** No bitfields or packed flags for telemetry fields.
@@ -29,27 +29,34 @@ These apply to the frame and every field, because any field may be mapped by an 
 - **Metric units only.** Converting to mph, °F or psi is the app's job. No field ever changes units. Speeds are in km/h, like OBD-II, vehicle CAN data and most motorsport loggers. A device whose GNSS receiver reports m/s or mm/s converts (mm/s × 0.0036 = km/h).
 - **Unaligned fields are normal.** Encode with byte writes or `memcpy`, never pointer casts. The `f64` fields are not 8-byte aligned in the frame.
 - **Encoders round half away from zero, and saturate** to the field's type: a value past the end of its range is sent as the type's limit, never wrapped.
-- **Spare bytes.** Every block ends with a few spare bytes, sent as 0, for fields to be added later. See [Blocks](#blocks).
 
 ### Missing values
 
-A field the device doesn't have, or doesn't have yet, is **0** with its `valid` bit clear. Fixed-layout apps can't express "missing", and 0 is the least misleading placeholder.
+A field the device doesn't have, or doesn't have right now, is **0**. Fixed-layout apps can't express "missing", and 0 is the least misleading placeholder.
 
-### Rate
+The frame doesn't say which zeros are real. Where that matters, a client can read it from elsewhere:
 
-GNSS sets the pace. While a client is subscribed:
+- **Fields the device never provides** are clearly delineated in the [schema's](#schema) fill masks.
+- **GNSS fields** follow the fix type and the receiver's status (see [GNSS](#gnss)).
+- **The device as a whole** being up but without its data source(s) (e.g., Gnimu-CAN waiting for the car) is in the [device state](#header).
 
-- **A device that fills the GNSS block sends one frame per GNSS solution,** as soon as the solution arrives, so the frame rate is the receiver's navigation rate. This is how every GNSS device behaves and what apps that record GNSS data expect. The IMU and vehicle blocks in each frame carry their latest values at the moment it's sent: that's how they're aligned to the GNSS rate, whether their own source runs faster or slower. How a device arrives at that latest value (filtering, or averaging since the previous frame) is its own business, as with [filtering](#filtering).
-- **If GNSS solutions stop arriving, the device stops sending.** For lap timing, IMU and vehicle data without GNSS are of no use, so a GNSS device never sends frames paced by its own clock. A receiver without a fix still produces a solution every period, so "no fix yet" doesn't stop the frames: it shows in the fix type and the GNSS valid bits.
-- **A device without GNSS** (Gnimu-CAN) sends at a fixed rate of its own choosing, whether or not anything changed, with each field carrying its latest value. Apps like AutoX Data Logger align it to their own GNSS source's cadence, so the rate should be at or above that source's rate.
+If a single field goes missing while its source works, such as one PID that a car stops answering, it will read 0 like any other missing value.
 
-The frame isn't meant for data that genuinely needs a higher rate than this, such as the IMU's full sample rate; v1 has no place for it.
+### Data rate
 
-At 140 bytes and 30 Hz, the frame is about 4.2 kB/s.
+For a GNSS-capable device, the GNSS solution rate sets the pace. For non-GNSS devices, the rate of BLE frame emission is fixed by the configuration. While a client is subscribed:
+
+- **A device that fills the GNSS block sends one frame per GNSS solution,** as soon as the solution arrives, so the frame rate is the receiver's navigation rate. This is how every GNSS device behaves and what apps that record GNSS data expect. The IMU and vehicle blocks in each frame carry their latest values at the moment it's sent, whether their own source runs faster or slower. How a device arrives at that latest value (filtering, or averaging since the previous frame) is its own business, as with [filtering](#filtering).
+- **If GNSS solutions stop arriving, the device stops sending.** For lap timing, IMU and vehicle data without GNSS are of no use, so a GNSS device never sends frames paced by its own clock. A receiver without a fix still produces a solution every period, so "no fix yet" doesn't stop frame emission. The fix-type field indicates whether a solution is valid.
+- **A device without GNSS** sends at a fixed rate of its own choosing, whether or not anything has changed, with each field carrying its latest value.
+
+The frame isn't meant for data that genuinely needs a very high emission rate, such as an IMU's full sample rate.
+
+At 115 bytes and an emission rate of 30 Hz, the frame is about 3.5 kB/s.
 
 ### Fitting in one notification
 
-140 bytes needs a BLE packet size (ATT MTU) of at least 143. iOS negotiates 185 automatically, and the device must accept a negotiated MTU of at least 143. A frame must never be split across notifications. The spec's length cap is **182 bytes** (MTU 185 minus 3), which leaves 42 bytes of headroom.
+115 bytes needs a BLE packet size (ATT MTU) of at least 118. iOS negotiates 185 automatically, and the device must accept a negotiated MTU of at least 118. A frame must never be split across notifications.
 
 ---
 
@@ -71,7 +78,7 @@ ISO 8855 vehicle axes: **x forward, y left, z up**, right-handed. Accelerations 
 
 Rates follow the right-hand rule about each axis: positive yaw is counter-clockwise seen from above (turning left), positive roll is right side down, and positive pitch is nose down.
 
-The IMU values are in the vehicle frame, after the device's mounting correction (Gnimu's trim). The device's own orientation never shows through.
+The IMU values are intended to be in the vehicle frame, after applying any device mounting correction (i.e., Gnimu's trim function). A device must be mounted in the proper orientation so that emitted values align to the vehicle frame.
 
 ### Other signs
 
@@ -85,216 +92,172 @@ The IMU values are in the vehicle frame, after the device's mounting correction 
 
 The IMU fields are assumed to be a device's **filtered** output, not raw values, unless explicitly designated as such in the device's documentation. How a device filters is its own business and isn't part of the protocol.
 
-Raw IMU data at the sensor's full rate (100Hz, 400Hz, or higher) doesn't belong in the frame, and v1 has no place for it.
-
 ---
 
 ## Layout
 
-The frame is a header followed by four blocks: GNSS, IMU, vehicle and power. The header is always present and has no validity bits.
+The frame is a header followed by four blocks: GNSS, IMU, vehicle and power. Every field follows the one before it with no gaps, padding or flags.
 
 ### Blocks
 
-Every block follows the same three rules:
-
-1. **It starts with its valid mask.** Bit *n* of the mask (little-endian, bit 0 the lowest) is set when the block's field on bit *n* holds a real value.
-2. **Its fields follow in bit order,** contiguous from bit 0: the first field after the mask is bit 0, the next is bit 1, and so on. The tables below list each field's bit.
-3. **It ends with spare bytes,** and the mask is the smallest of `u8`, `u16` or `u32` that has at least one free bit per spare byte. A field added later goes into the spare bytes and takes the block's next bit, so bit order and byte order always match, and nothing already in the block moves.
-
-A client checks a field's valid bit in its own block's mask. A device that doesn't fill a block at all sends the block's mask as 0.
+A block is a group of fields from one source. It starts where the previous one ends. Within a block, each field has a number, the **Bit** column of the tables below, counting from 0. The field's bit is used in the block's fill mask in the [schema](#schema).
 
 ### Header
 
 <!-- generated:header -->
-*Offset 0, 8 bytes.*
+*Offset 0, 6 bytes.*
 
 | Offset | Type | Field | Meaning |
 |---|---|---|---|
 | 0 | i32 | Device time | ms since boot, monotonic, never adjusted; wraps after 2^31 ms (about 24.8 days) |
 | 4 | u8 | Frame sequence | counts up by one per frame, wraps at 255; a gap means a lost frame |
-| 5 | u8 | Spec version | 1 |
-| 6 | u8 | Device capabilities | bits for the blocks the device fills: 1 GNSS, 2 IMU, 4 vehicle, 8 power; 16–128 reserved |
-| 7 | u8 | Device state | 0 unknown, 1 starting, 2 running, 3 waiting, 4 fault |
+| 5 | u8 | Device state | 0 unknown, 1 starting, 2 running, 3 waiting, 4 fault |
 <!-- /generated -->
-
-**Capabilities** says which blocks the device fills, one bit each:
-
-| Bit | Value | Capability | The device fills |
-|---|---|---|---|
-| 0 | 1 | GNSS | The GNSS block |
-| 1 | 2 | IMU | The IMU block |
-| 2 | 4 | Vehicle | The vehicle block, from whatever source it reads the car |
-| 3 | 8 | Power | The power block |
-| 4–7 | | Reserved | Sent as 0 |
-
-It describes the device's potential, not its current state: a GNSS device without a valid fix still sets the GNSS bit, and Gnimu-CAN sets the Vehicle bit while it waits for the car to respond or broadcast. Each block's valid mask says what's available right now, and the [schema's](#schema) fill masks say exactly which fields of each block the device will provide. Like the valid masks, this data is present for diagnostic tools rather than for mapping in an app. The product name (Gnimu, Gnimu-CAN, ...) is in the advertised name, the schema and the Device Information Service.
 
 **State** is the device's own condition, in terms that mean the same on every Gnimu device:
 
-| Value | State | Meaning | Gnimu | Gnimu-CAN |
-|---|---|---|---|---|
-| 0 | Unknown | Not set; a client treats it as "no information" | | |
-| 1 | Starting | Booting; data isn't expected yet | Starting | Starting |
-| 2 | Running | Normal operation | Running, collecting data from the GNSS and IMU (if present), even if the data is not yet valid | Reading the vehicle: an ECU is answering polls or broadcasting |
-| 3 | Waiting | Up, but waiting for an outside source it can't do its job without | Not used | Waiting for the vehicle to respond or broadcast |
-| 4 | Fault | Failed and not retrying | Fault | Fault |
-| 5–255 | Reserved | | | |
+| Value | State | Meaning |
+|---|---|---|
+| 0 | Unknown | Not set; a client treats it as "no information" |
+| 1 | Starting | Booting; data isn't expected yet |
+| 2 | Running | Normal operation |
+| 3 | Waiting | Up, but waiting for an outside source it can't do its job without |
+| 4 | Fault | Failed and not retrying |
+| 5–255 | Reserved | |
 
-State is about the device, not its data. Whether a field holds a value is in its block's valid mask: a GNSS device that's running without a fix yet says so through the fix field and the GNSS valid bits, not through the state. And on a device that reads a vehicle, running doesn't say whether the engine is running; the vehicle fields (engine speed, for one) say that.
+State is about the device, not its data. A GNSS device that's running without a fix yet says so through the fix type, not through the state. On a device that reads a vehicle, running doesn't say whether the engine is running; the vehicle fields (engine speed, for one) say that.
 
-**Device time is worth mapping in an app.** Fixed-layout apps typically stamp a sample when it arrives, which carries BLE timing jitter. With device time recorded as a channel, a log can be re-timed afterwards from the device's own clock.
+**Device time** is the device's own monotonic clock, read when the frame is built. It's worth mapping in an app when possible. Fixed-layout apps typically stamp a sample when it arrives, which carries BLE timing jitter. With device time recorded as a channel, a log can be re-timed afterwards from the device's own clock.
 
 ### GNSS
 
 <!-- generated:gnss -->
-*Offset 8, 48 bytes.*
+*Offset 6, 46 bytes.*
 
 | Bit | Offset | Type | Scale | Field | Unit |
 |---|---|---|---|---|---|
-| — | 8 | u16 | — | **Valid mask** | bit *n* set: the field on bit *n* holds a real value |
-| 0 | 10 | f64 | 1 | Latitude | degrees, WGS84 |
-| 1 | 18 | f64 | 1 | Longitude | degrees, WGS84 |
-| 2 | 26 | i32 | 1000 | Altitude above mean sea level | m (mm resolution) |
-| 3 | 30 | u16 | 100 | Ground speed | km/h (to 655.35) |
-| 4 | 32 | u16 | 100 | Heading of motion | degrees clockwise from true north |
-| 5 | 34 | u16 | 1000 | Horizontal accuracy | m (saturates at 65.535) |
-| 6 | 36 | u16 | 1000 | Vertical accuracy | m (saturates at 65.535) |
-| 7 | 38 | u8 | 10 | Speed accuracy | km/h (saturates at 25.5) |
-| 8 | 39 | u8 | 10 | PDOP | — (saturates at 25.5) |
-| 9 | 40 | u8 | 1 | Fix type | 0 none, 2 2D, 3 3D, 4 GNSS + dead reckoning, 5 time only |
-| 10 | 41 | u8 | 1 | Satellites used | count |
-| 11 | 42 | f64 | 1 | UTC timestamp | ms since 1970-01-01 00:00 UTC (Unix time; no leap seconds) |
-| 12 | 50 | u16 | 1 | Time accuracy | ns, accuracy of the UTC timestamp (saturates at 65535) |
-| 13 | 52 | u16 | 1 | GNSS epoch age | ms from the GNSS solution's arrival to this frame (saturates at 65535) |
-| — | 54 | 2 bytes | — | *Spare* | for fields added later |
+| 0 | 6 | f64 | 1 | Latitude | degrees, WGS84 |
+| 1 | 14 | f64 | 1 | Longitude | degrees, WGS84 |
+| 2 | 22 | i32 | 1000 | Altitude above mean sea level | m (mm resolution) |
+| 3 | 26 | u16 | 100 | Ground speed | km/h (to 655.35) |
+| 4 | 28 | u16 | 100 | Heading of motion | degrees clockwise from true north |
+| 5 | 30 | u16 | 1000 | Horizontal accuracy | m (saturates at 65.535) |
+| 6 | 32 | u16 | 1000 | Vertical accuracy | m (saturates at 65.535) |
+| 7 | 34 | u8 | 10 | Speed accuracy | km/h (saturates at 25.5) |
+| 8 | 35 | u8 | 10 | PDOP | — (saturates at 25.5) |
+| 9 | 36 | u8 | 1 | Fix type | 0 none, 2 2D, 3 3D, 4 GNSS + dead reckoning, 5 time only |
+| 10 | 37 | u8 | 1 | Satellites used | count |
+| 11 | 38 | f64 | 1 | UTC timestamp | ms since 1970-01-01 00:00 UTC (Unix time; no leap seconds) |
+| 12 | 46 | u16 | 1 | Time accuracy | ns, accuracy of the receiver's time (saturates at 65535) |
+| 13 | 48 | i32 | 1 | GNSS time of week | ms since the start of the GPS week, in GPS time (the receiver's iTOW) |
 <!-- /generated -->
 
-Lat/lon are `f64` because that's the only type a divisor-only scale can map to degrees at useful resolution.
+**When GNSS fields are sent as 0.** The receiver's status flags have no fields of their own. They decide which fields carry the receiver's value and which are sent as 0:
 
-**Determining when GNSS fields are valid.** The receiver's status flags have no fields of their own; they decide the valid bits instead:
-
-| Fields | Valid when |
+| Fields | Sent when, otherwise 0 |
 |---|---|
 | Latitude, longitude, altitude, ground speed, speed accuracy | Fix type 2, 3, or 4, and the receiver reports gnssFixOK |
-| Heading of motion | The receiver reports the heading valid. A device may also clear it below a minimum speed, where GNSS heading is meaningless. |
-| Horizontal and vertical accuracy, PDOP, fix type, satellites, GNSS epoch age | Whenever the receiver has produced a solution, fix or not |
+| Heading of motion | The receiver reports the heading valid. A device may also send 0 below a minimum speed, where GNSS heading is meaningless. |
+| Horizontal and vertical accuracy, PDOP, fix type, satellites | Whenever the receiver has produced a solution, fix or not |
+| GNSS time of week | The receiver reports its time valid |
 | UTC timestamp, time accuracy | The receiver reports the date and time valid, and the time fully resolved (leap seconds known) |
 
-**GNSS epoch age** ties the GNSS data to the device's clock. The device records its own time when each GNSS solution arrives, and the frame carries how long ago that was. So the epoch happened at *device time − epoch age*, at the moment given by the UTC timestamp. A client with both can map device time onto UTC exactly, and line up the IMU and vehicle data, which are stamped in device time, against each fix. The latency from the receiver's measurement to its output is small and fixed, and isn't included. Since a GNSS device sends each frame as its solution arrives, the epoch age is normally just the device's own processing delay, a few milliseconds.
+A heading of 0 is also due north, so a client reads it together with the fix type and ground speed.
+
+**Time of week and UTC** both place the epoch in time. The time of week is GPS time, with no leap seconds, and is available as soon as the receiver's time is, so it identifies each epoch even before leap seconds are known. The UTC timestamp adds the date and the leap seconds, once the receiver has them.
 
 ### IMU
 
 <!-- generated:imu -->
-*Offset 56, 15 bytes.*
+*Offset 52, 12 bytes.*
 
 | Bit | Offset | Type | Scale | Field | Unit |
 |---|---|---|---|---|---|
-| — | 56 | u8 | — | **Valid mask** | bit *n* set: the field on bit *n* holds a real value |
-| 0 | 57 | i16 | 1000 | Accel X | g (±32.767, 1 mg), filtered |
-| 1 | 59 | i16 | 1000 | Accel Y | g, filtered |
-| 2 | 61 | i16 | 1000 | Accel Z | g, filtered |
-| 3 | 63 | i16 | 10 | Roll rate | °/s (±3276.7, 0.1), filtered; right side down positive |
-| 4 | 65 | i16 | 10 | Pitch rate | °/s, filtered; nose down positive |
-| 5 | 67 | i16 | 10 | Yaw rate | °/s, filtered; turning left positive |
-| — | 69 | 2 bytes | — | *Spare* | for fields added later |
+| 0 | 52 | i16 | 1000 | Accel X | g (±32.767, 1 mg), filtered |
+| 1 | 54 | i16 | 1000 | Accel Y | g, filtered |
+| 2 | 56 | i16 | 1000 | Accel Z | g, filtered |
+| 3 | 58 | i16 | 10 | Roll rate | °/s (±3276.7, 0.1), filtered; right side down positive |
+| 4 | 60 | i16 | 10 | Pitch rate | °/s, filtered; nose down positive |
+| 5 | 62 | i16 | 10 | Yaw rate | °/s, filtered; turning left positive |
 <!-- /generated -->
 
 ### Vehicle
 
-Standard channels with fixed meanings, whatever the source: an OBD-II PID, a manufacturer identifier, or a value read off the bus. A vehicle profile maps its sources into these fields.
+Standard channels with fixed meanings, regardless of whether the source is an OBD-II PID, a manufacturer identifier, or a value read off the bus. A vehicle profile maps its sources into these fields.
 
 <!-- generated:vehicle -->
-*Offset 71, 62 bytes.*
+*Offset 64, 47 bytes.*
 
-| Bit | Offset | Type | Scale | Field | Unit | Mode 01 PID |
+| Bit | Offset | Type | Scale | Field | Unit | Mode 0x01 PID |
 |---|---|---|---|---|---|---|
-| — | 71 | u32 | — | **Valid mask** | bit *n* set: the field on bit *n* holds a real value | — |
-| 0 | 75 | i16 | 1 | Engine speed | rpm | `0x0C` |
-| 1 | 77 | i16 | 10 | Throttle position | % | `0x11` |
-| 2 | 79 | i16 | 10 | Accelerator pedal position | % | `0x49` |
-| 3 | 81 | i16 | 10 | Vehicle speed | km/h | `0x0D` |
-| 4 | 83 | i16 | 10 | Coolant temperature | °C | `0x05` |
-| 5 | 85 | i16 | 10 | Intake air temperature | °C | `0x0F` |
-| 6 | 87 | i16 | 10 | Ambient air temperature | °C | `0x46` |
-| 7 | 89 | i16 | 10 | Oil temperature | °C | `0x5C` |
-| 8 | 91 | i16 | 10 | Transmission temperature | °C | — |
-| 9 | 93 | i16 | 10 | Charge air cooler temperature | °C | `0x77` |
-| 10 | 95 | i16 | 10 | Oil pressure | kPa | — |
-| 11 | 97 | i16 | 10 | Boost pressure | kPa above atmospheric; negative under vacuum | `0x0B` − `0x33` |
-| 12 | 99 | u8 | 1 | Fuel level | % | `0x2F` |
-| 13 | 100 | i16 | 1 | Brake pressure | kPa | — |
-| 14 | 102 | u8 | 1 | Brake switch | 0 released, 1 pressed | — |
-| 15 | 103 | u8 | 1 | Clutch switch | 0 released, 1 pressed | — |
-| 16 | 104 | i16 | 10 | Steering wheel angle | °, left positive | — |
-| 17 | 106 | i16 | 10 | Vehicle yaw rate | °/s, turning left positive; from the car's own sensor | — |
-| 18 | 108 | i16 | 1000 | Vehicle lateral acceleration | g, left positive; from the car's own sensor | — |
-| 19 | 110 | i16 | 1000 | Vehicle longitudinal acceleration | g, forward positive; from the car's own sensor | — |
-| 20 | 112 | i16 | 10 | Wheel speed, front left | km/h | — |
-| 21 | 114 | i16 | 10 | Wheel speed, front right | km/h | — |
-| 22 | 116 | i16 | 10 | Wheel speed, rear left | km/h | — |
-| 23 | 118 | i16 | 10 | Wheel speed, rear right | km/h | — |
-| 24 | 120 | i16 | 1 | Gear | −1 reverse, 0 neutral, 1 … | — |
-| 25 | 122 | i16 | *schema* | Aux 1 | defined by the device's schema | — |
-| 26 | 124 | i16 | *schema* | Aux 2 | defined by the device's schema | — |
-| 27 | 126 | i16 | *schema* | Aux 3 | defined by the device's schema | — |
-| 28 | 128 | i16 | *schema* | Aux 4 | defined by the device's schema | — |
-| — | 130 | 3 bytes | — | *Spare* | for fields added later | — |
+| 0 | 64 | i16 | 1 | Engine speed | rpm | `0x0C` |
+| 1 | 66 | i16 | 10 | Throttle position | % | `0x11` |
+| 2 | 68 | i16 | 10 | Accelerator pedal position | % | `0x49` |
+| 3 | 70 | i16 | 10 | Vehicle speed | km/h | `0x0D` |
+| 4 | 72 | i16 | 10 | Coolant temperature | °C | `0x05` |
+| 5 | 74 | i16 | 10 | Intake air temperature | °C | `0x0F` |
+| 6 | 76 | i16 | 10 | Ambient air temperature | °C | `0x46` |
+| 7 | 78 | i16 | 10 | Oil temperature | °C | `0x5C` |
+| 8 | 80 | i16 | 10 | Transmission temperature | °C | — |
+| 9 | 82 | i16 | 10 | Charge air cooler temperature | °C | `0x77` |
+| 10 | 84 | i16 | 10 | Oil pressure | kPa | — |
+| 11 | 86 | i16 | 10 | Boost pressure | kPa above atmospheric; negative under vacuum | `0x0B` − `0x33` |
+| 12 | 88 | u8 | 1 | Fuel level | % | `0x2F` |
+| 13 | 89 | i16 | 1 | Brake pressure | kPa | — |
+| 14 | 91 | u8 | 1 | Brake switch | 0 released, 1 pressed | — |
+| 15 | 92 | u8 | 1 | Clutch switch | 0 released, 1 pressed | — |
+| 16 | 93 | i16 | 10 | Steering wheel angle | °, left positive | — |
+| 17 | 95 | i16 | 10 | Vehicle yaw rate | °/s, turning left positive; from the car's own sensor | — |
+| 18 | 97 | i16 | 1000 | Vehicle lateral acceleration | g, left positive; from the car's own sensor | — |
+| 19 | 99 | i16 | 1000 | Vehicle longitudinal acceleration | g, forward positive; from the car's own sensor | — |
+| 20 | 101 | i16 | 10 | Wheel speed, front left | km/h | — |
+| 21 | 103 | i16 | 10 | Wheel speed, front right | km/h | — |
+| 22 | 105 | i16 | 10 | Wheel speed, rear left | km/h | — |
+| 23 | 107 | i16 | 10 | Wheel speed, rear right | km/h | — |
+| 24 | 109 | i16 | 1 | Gear | −1 reverse, 0 neutral, 1 … | — |
 <!-- /generated -->
 
-**Mode 01 PID** names the OBD-II Service 01 PID that measures the same quantity, to pin down what a field means. It isn't where the value has to come from: a manufacturer identifier or a value read off the bus fills the same field. The units match; the resolution may not (PID `0x11` steps by about 0.4 %, the field by 0.1 %). Fields marked — have no Service 01 equivalent and come only from manufacturer data. Gear is one of them: PID `0xA4` is the transmission's actual gear *ratio*, not the gear number.
+**Mode 0x01 PID** names the OBD-II Service 0x01 PID that measures the same quantity, to pin down what a field means. It isn't necessarily where the value comes from. A manufacturer identifier or a value read off the bus fills the same field. The units match, though the resolution may not. Fields marked with "—" have no Service 0x01 equivalent and can come only from manufacturer data.
 
-**Boost** is sent ready to use: as the vehicle reports it, or computed by the device from manifold and barometric pressure.
+**Boost** is the value directly reported by the vehicle (if available), or a value computed from manifold and barometric pressure values.
 
-**The vehicle's own yaw rate and accelerations** come from the car's stability-control sensors, read off the bus. They're separate from the IMU block, which is the device's own sensor, so a device with both sends both. They follow the same axis and sign conventions as the IMU.
+**The vehicle's own yaw rate and accelerations** come from the car's stability-control sensors. They're separate from the IMU block, which is the device's own sensor, so a device with both sends both.
 
-**Switches** are 0 or 1. Many cars report only whether the brake pedal is pressed, not the pressure, so the brake switch is separate from brake pressure. The clutch switch shows gear-change timing.
-
-The aux fields carry whatever a vehicle profile reads that has no standard field: the schema gives each one's name, unit and scale.
-
-**Aux or spare?** The block has both, and they do different jobs:
-
-| | Aux fields | Spare bytes |
-|---|---|---|
-| Meaning | Set by each device, declared in its [schema](#schema) | A future standard field, the same on every device |
-| Usable | Now, with no change to the spec | Only once the spec adds a field there |
-| App setup | Per device, from its schema | The same for every device, like any standard field |
-
-Aux lets a vehicle profile send something the spec doesn't cover without waiting for it. The spare bytes let the spec itself grow within v1. A quantity can start as an aux field on one profile and, if it proves broadly useful, become a standard field in a spare.
+**Switches** are 0 or 1. Many cars report only whether the brake pedal is pressed, not the pressure, so the brake switch is separate from brake pressure.
 
 ### Power
 
 <!-- generated:power -->
-*Offset 133, 7 bytes.*
+*Offset 111, 4 bytes.*
 
 | Bit | Offset | Type | Scale | Field | Unit |
 |---|---|---|---|---|---|
-| — | 133 | u8 | — | **Valid mask** | bit *n* set: the field on bit *n* holds a real value |
-| 0 | 134 | u16 | 100 | Supply voltage | V: the vehicle supply, or the battery on battery devices |
-| 1 | 136 | u8 | 1 | Battery charge | %, battery devices only |
-| 2 | 137 | u8 | 1 | Charging | 0 or 1 |
-| — | 138 | 2 bytes | — | *Spare* | for fields added later |
+| 0 | 111 | u16 | 100 | Supply voltage | V: the fixed supply, or the battery on battery devices |
+| 1 | 113 | u8 | 1 | Battery charge | %, battery devices only |
+| 2 | 114 | u8 | 1 | Charging | 0 or 1 |
 <!-- /generated -->
 
 <!-- generated:summary -->
-**Total: 140 bytes, 52 fields.**
+**Total: 115 bytes: a 6-byte header and 48 fields.**
 <!-- /generated -->
 
 ### Which device fills what
 
+Every device fills the header and the power block. The schema's `fill` says which other blocks it fills, and which of their fields.
+
 | | Gnimu | Gnimu-CAN | All-in-one |
 |---|---|---|---|
-| Capabilities | 11 (GNSS, IMU, power) | 12 (vehicle, power) | 15 (all) |
 | Header | ✓ | ✓ | ✓ |
 | GNSS | ✓ | | ✓ |
 | IMU | ✓ | | ✓ |
 | Vehicle | | ✓ (as its vehicle profile allows) | ✓ |
-| Power | battery | vehicle supply | either |
+| Power | battery or USB | vehicle supply | either |
 
 ---
 
 ## Service and characteristics
 
-**Every Gnimu device uses the same UUIDs.** The product is in the advertised name and the Device Information Service, and what it provides is in the frame's capabilities byte, so the UUIDs don't need to vary, and an app set up for one Gnimu device works with any of them.
+**Every Gnimu device uses the same UUIDs.** The product is in the advertised name and the Device Information Service, and what it provides is in its [schema](#schema), so the UUIDs don't need to vary, and an app set up for one Gnimu device works with any of them.
 
 | Item | UUID | Properties | Required |
 |---|---|---|---|
@@ -307,7 +270,7 @@ Aux lets a vehicle profile send something the spec doesn't cover without waiting
 
 Every Gnimu device also provides the standard BLE **Device Information Service** (`0x180A`), described [below](#device-information-service).
 
-The device advertises the service UUID. The advertised name is the device type plus its 10-digit device ID, such as `Gnimu-CAN 0301821570`, as Gnimu does today.
+The device advertises the service UUID. The advertised name is the device type plus its 10-digit device ID, such as `Gnimu 0301821570`.
 
 ### One client at a time
 
@@ -315,33 +278,31 @@ A device accepts **one connection at a time**, and stops advertising while conne
 
 ### Security
 
-**Frame, Schema, Device info, Console and the Device Information Service are open.** Telemetry is read-only, and any app can subscribe without pairing, exactly as with RaceBox and RaceChrono devices. The Console accepts only commands that report, never ones that change anything.
+**Frame, Schema, Device info, Console and the Device Information Service are open.** Telemetry is read-only, and any app can subscribe without pairing. The Console accepts only commands that report, never ones that change anything.
 
-**Control requires an encrypted, bonded connection.** It carries commands such as restart and System OFF, and a stranger's phone in the paddock shouldn't be able to send them. In practice:
+**Control requires an encrypted, bonded connection.** It carries commands such as restart and System OFF, and an unknown device shouldn't be able to send them. In practice:
 
-- The phone's operating system only asks to pair when an app first touches a protected characteristic. Apps that only read the frame never touch Control, so they never see a pairing prompt.
-- Gnimu devices have no screen or buttons, so pairing is BLE "Just Works": one tap on the phone's prompt, no PIN. After that the phone is bonded and reconnects silently.
-- Just Works on its own would let any phone pair. So a device accepts **new** bonds only during a short [bonding window](#bonding) after it powers up, or when asked. A phone already bonded can use Control at any time; a new one has to pair while the device's owner is plainly in control of it.
+- A receiving device's operating system should only ask to pair when an app first touches a protected characteristic. Apps that only read the frame never touch Control, so they should never see a pairing prompt.
+- Gnimu devices have no screen or buttons, so pairing uses BLE "Just Works": one tap on the receiver's prompt, and no PIN. After that the receiver is bonded and should reconnect silently.
+- Just Works on its own would let any receiver pair. A device will accept **new** bonds only during a short [bonding window](#bonding) after power up, or when explicitly asked. A receiver already bonded can use Control at any time, but a new one has to pair while the device's owner is plainly in control of it.
 
 ### Schema
 
-The layout is fixed, so the schema only has to say what varies by device: which fields it fills, its frame rate, and what the aux fields mean. It's compact UTF-8 JSON, at most 512 bytes (one BLE long read):
+The layout is fixed, so the schema only has to say what varies by device: which fields it fills and its frame rate. It's compact UTF-8 JSON, at most 512 bytes (one BLE long read):
 
 ```json
 {"v":1,"d":"Gnimu-CAN","r":20,
- "fill":{"vehicle":33554435,"power":1},
- "aux":{"aux_1":{"k":"Ethanol content","u":"%","s":10}}}
+ "fill":{"vehicle":3,"power":1}}
 ```
 
 | Key | Meaning |
 |---|---|
 | `v` | Spec version |
 | `d` | Product name |
-| `r` | Frame rate, Hz: the GNSS navigation rate on a device that fills the GNSS block, the fixed frame rate otherwise |
-| `fill` | A **fill mask** per block the device fills, keyed by block name (`gnss`, `imu`, `vehicle`, `power`). Same bit layout as the block's valid mask, but it says which fields the device can provide at all, not which hold a value right now. Blocks the device doesn't fill are left out. |
-| `aux` | Aux field definitions, keyed by field (`aux_1` to `aux_4`): name `k`, unit `u`, scale `s` |
+| `r` | Frame rate, in Hz: the GNSS navigation rate on a device that fills the GNSS block, the fixed frame rate otherwise |
+| `fill` | A **fill mask** per block the device fills, keyed by block name (`gnss`, `imu`, `vehicle`, `power`): bit *n* is set when the device provides the block's field on bit *n*, as the [tables](#blocks) number them. Blocks the device doesn't fill are left out. |
 
-A client compares the two masks field by field: fill bit and valid bit set, show the value; fill bit set but valid bit clear, the device has this field but not right now; fill bit clear, the device never provides it. In the example, Gnimu-CAN fills engine speed, throttle position and Aux 1 (vehicle bits 0, 1 and 25, so 0x2000003) and the supply voltage (power bit 0). An aux field the schema defines has its fill bit set too; the definition says what it means, the fill bit says the device provides it.
+A field whose fill bit is clear is one the device never provides, so its 0 means nothing. A field whose fill bit is set is one the device provides, and its 0 is a value, or the field is [missing right now](#missing-values). In the example, a Gnimu-CAN device fills engine speed and throttle position (vehicle bits 0 and 1, so 3) and the supply voltage (power bit 0).
 
 Fill masks describe the device as it's currently set up, not just its build: a device may clear bits for fields it has found unavailable, such as PIDs a car doesn't support.
 
@@ -349,9 +310,9 @@ A device's console can print the same information as an app-setup table: the ser
 
 ### Device info
 
-What the device is and how it's set up: the build it runs and its current settings. The [Schema](#schema) is for software reading the frame; Device info is for people and diagnostics, and for tools that show or, later, change a device's settings. It's the same information the device's `V` console command prints.
+Device info describes what the device is and how it's set up, the build it runs, and its current settings. The [Schema](#schema) is for software reading the frame. Device info is for people and diagnostics, and for tools that show or, later, change a device's settings. It's the same information the device's `V` console command prints.
 
-Compact UTF-8 JSON, at most 512 bytes (one BLE long read). Three keys are common to every device, plus optional `console` and `control`; everything under `cfg` is device-specific:
+The data is compact UTF-8 JSON, at most 512 bytes (one BLE long read). Three keys are common to every device, plus optional `console` and `control`. Everything under `cfg` is device-specific:
 
 ```json
 {"v":1,
@@ -363,14 +324,14 @@ Compact UTF-8 JSON, at most 512 bytes (one BLE long read). Three keys are common
 |---|---|
 | `v` | Device info format version, `1` |
 | `build` | The firmware build: git revision `rev`, build time `utc`, and the `target` board |
-| `cfg` | The device's settings, as a flat object of names to strings, numbers or booleans. Free-form per device type; documented by each device. |
-| `console` | Optional: the [Console](#console) commands this device accepts over BLE, as an array of strings, such as `["D","E","V","P","n"]`. Absent when the device has no Console. |
+| `cfg` | The device's settings, as a flat object of names to strings, numbers or booleans. Free-form per device type, documented by each device. |
+| `console` | Optional: the [Console](#console) commands this device accepts over BLE, as an array of strings, such as `["D","E","E 10","V","P","20"]`. Absent when the device has no Console. |
 | `control` | Optional: the [Control](#control) commands this device accepts, as an array of strings, such as `["R","O","C","B","U"]`. Absent when the device has no Control. |
 
 Rules:
 
-- **Values are current, not build-time.** Today every setting is fixed at boot, so the values never change while the device runs. If settings become changeable through [Control](#control) later, Device info shows the value in effect, and a client re-reads it after making a change.
-- **Clients ignore keys they don't recognise,** so a device can add settings without breaking anything.
+- **Values are current, not build-time.** Today every setting is fixed at boot, so the values never change while the device runs. If settings become changeable through [Control](#control) later, Device info shows the value in effect, and a client should re-read it after making a change.
+- **Clients should ignore keys they don't recognize,** so a device can add settings without breaking anything.
 - **Identity isn't repeated here.** The device ID, model, firmware version and hardware are in the Device Information Service, where generic BLE tools can show them too.
 
 ### Device Information Service
@@ -385,11 +346,11 @@ The standard BLE service `0x180A`, which generic BLE tools (nRF Connect, LightBl
 | Firmware Revision | `0x2A26` | The firmware version, such as `0.1.0` |
 | Hardware Revision | `0x2A27` | The board and hardware profile, such as `XIAO ESP32C6, 12V carrier v1.0` |
 
-A device that also emulates another protocol (Gnimu's RaceBox mode) may have to fill these with that protocol's expected values while it's in that mode. A device can only have one Device Information Service, so it always describes the mode the device is in.
+A device that also emulates another protocol (such as with Gnimu's RaceBox mode) may have to fill these with that protocol's expected values while it's in that mode. A device can only have one Device Information Service, so it always describes the mode the device is in.
 
 ### Console
 
-The device's text console over BLE, for a person or a diagnostics view: the same reports its USB console prints, readable with just a phone. Generic BLE tools (nRF Connect, LightBlue) can use it as they are.
+This is the device's text console over BLE. It shows the same reports that the USB console prints, readable without having to connect USB serial. Generic BLE tools (nRF Connect, LightBlue) can use it as they are.
 
 - **Commands** are written to the characteristic as UTF-8 text, one command per write: a command letter, optionally followed by a space and a number, or just a number. Upper or lower case; a trailing CR or LF is ignored.
 - **Replies** come back as notifications on the same characteristic: UTF-8 text with `\n` between lines, split into notifications of at most MTU − 3 bytes. A client turns on notifications before writing a command. Every reply ends with the byte `0x04` (ASCII EOT), so a client knows it has all of it. Notifications on a connection arrive in order or not at all, so the reply needs no other framing.
@@ -406,10 +367,10 @@ A device with a Console gives these commands these meanings, and lists the ones 
 | Command | In `console` | Reply |
 |---|---|---|
 | `D` | `"D"` | The diagnostics report |
-| `E`, `E n` | `"E"` | The event log, or the last *n* events |
+| `E`, `E n` | `"E"`, `"E 10"` | The event log, or the last *n* events |
 | `V` | `"V"` | Version and settings |
 | `P` | `"P"` | Protocol setup for an app |
-| a number *n* | `"n"` | [Live status](#live-status) |
+| a number *n* | `"20"` | [Live status](#live-status) |
 
 Other commands are device-specific, and documented by that device. The text of a reply is for people: its content and layout may change between firmware versions.
 
@@ -466,9 +427,9 @@ How many bonds a device keeps is its own business, as long as it keeps at least 
 
 ### Other transports
 
-To be defined if a device ever sends frames over something other than BLE, such as serial or HTTP. The frame has no checksum of its own, on purpose: BLE checks every packet at the link layer, so two bytes for an additional packet checksum would cost every app setup a longer packet length for no gained value. The plan for future non-BLE transports is an envelope around the frame instead:
+To be defined if a device ever sends frames over something other than BLE, such as serial or HTTP. The frame has no checksum of its own as BLE checks every packet at the link layer. Any future non-BLE transports would require an envelope around the frame instead:
 
-- **Record:** the frame followed by its CRC-32 (IEEE, as in zlib), 4 bytes little-endian.
+- **Record:** the spec version (one byte), the frame, then a CRC-32 (IEEE, as in zlib) of both, 4 bytes little-endian. Over BLE the frame characteristic's UUID says the version; anywhere else, the record does.
 - **Serial:** each record [COBS-encoded](https://en.wikipedia.org/wiki/Consistent_Overhead_Byte_Stuffing) and followed by a `0x00` delimiter, so a receiver finds the next record after any lost or corrupted byte.
 - **File:** records back to back, or the serial form.
 - **HTTP or WebSocket:** records as they are; TCP and TLS already check the transfer, and the CRC covers the frame end to end.
@@ -479,11 +440,7 @@ To be defined if a device ever sends frames over something other than BLE, such 
 
 Once v1 is released:
 
-- **Adding a field in a block's spare bytes stays v1.** It takes the block's next bit, nothing else moves, and the frame length doesn't change, so existing app setups keep working.
-- **Any other change is a new version** with a new frame characteristic UUID: moving, resizing, re-scaling or removing a field, or changing the frame length.
+- **Any change to the frame is a new version** with a new frame characteristic UUID: adding, moving, resizing, re-scaling or removing a field, or changing the frame length. The frame has no spare bytes, so v1 never grows.
+- **The schema, Device info, Console and Control** can gain keys and commands within v1, since clients ignore what they don't recognise.
 
-The service UUID never changes. The version number is in the header and the schema.
-
-## Setting up AutoX Data Logger
-
-Enter the service UUID and the v1 frame UUID from the table above, set the packet length to **140**, and add up to four fields from the tables above, with the type, offset and scale as listed. The same settings work on every Gnimu device; fields a device doesn't fill read 0.
+The service UUID never changes. The frame carries no version number: over BLE the frame characteristic's UUID is the version, and the schema's `v` repeats it. Off BLE, the [record](#other-transports) carries it.

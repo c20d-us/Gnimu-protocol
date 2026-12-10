@@ -49,13 +49,11 @@ class VectorTest(unittest.TestCase):
         for v in load_vectors():
             with self.subTest(v["name"]):
                 header, values = gnimu_frame.decode(bytes.fromhex(v["hex"]))
-                for key in ("device_time_ms", "sequence", "capabilities", "state"):
-                    self.assertEqual(header[key], v["header"][key])
-                self.assertEqual(header["spec_version"], spec["version"])
-                self.assertEqual(set(values), set(v["values"]))
-                for key, expected in v["values"].items():
-                    f = fields[key]
-                    expected_raw = gnimu_frame.to_raw(f, expected)
+                self.assertEqual(header, v["header"])
+                self.assertEqual(set(values), set(fields))
+                for key, f in fields.items():
+                    # A field the vector doesn't set reads 0.
+                    expected_raw = gnimu_frame.to_raw(f, v["values"].get(key, 0))
                     self.assertEqual(gnimu_frame.to_raw(f, values[key]), expected_raw, key)
 
 
@@ -67,12 +65,6 @@ class EncodingTest(unittest.TestCase):
     def test_rounds_half_away_from_zero(self):
         self.assertEqual(gnimu_frame.to_raw(self.fields["steering_angle"], 12.25), 123)
         self.assertEqual(gnimu_frame.to_raw(self.fields["steering_angle"], -12.25), -123)
-
-    def test_aux_values_are_raw_but_rounded(self):
-        # Same rule as every other field, and as the C++ encoder.
-        self.assertEqual(gnimu_frame.to_raw(self.fields["aux_1"], 2.5), 3)
-        self.assertEqual(gnimu_frame.to_raw(self.fields["aux_1"], -2.7), -3)
-        self.assertEqual(gnimu_frame.to_raw(self.fields["aux_1"], 40000), 32767)
 
     def test_saturates_instead_of_wrapping(self):
         self.assertEqual(gnimu_frame.to_raw(self.fields["yaw_rate"], 5000), 32767)
