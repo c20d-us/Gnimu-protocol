@@ -159,7 +159,7 @@ State is about the device, not its data. A GNSS device that's running without a 
 | Latitude, longitude, altitude, ground speed, speed accuracy | Fix type 2, 3, or 4, and the receiver reports gnssFixOK |
 | Heading of motion | The receiver reports the heading valid. A device may also send 0 below a minimum speed, where GNSS heading is meaningless. |
 | Horizontal and vertical accuracy, PDOP, fix type, satellites | Whenever the receiver has produced a solution, fix or not |
-| GNSS time of week | The receiver reports its time valid |
+| GNSS time of week | The receiver reports its GPS time valid, whether or not it knows the leap seconds yet (on a u-blox receiver, NAV-PVT's `validTime`) |
 | UTC timestamp, time accuracy | The receiver reports the date and time valid, and the time fully resolved (leap seconds known) |
 
 A heading of 0 is also due north, so a client reads it together with the fix type and ground speed.
@@ -243,7 +243,7 @@ Standard channels with fixed meanings, regardless of whether the source is an OB
 
 ### Which device fills what
 
-Every device fills the header and the power block. The schema's `fill` says which other blocks it fills, and which of their fields.
+Every device fills the header, and the power block if it can measure its supply. The schema's `fill` says which blocks it fills, and which of their fields.
 
 | | Gnimu | Gnimu-CAN | All-in-one |
 |---|---|---|---|
@@ -251,7 +251,7 @@ Every device fills the header and the power block. The schema's `fill` says whic
 | GNSS | ✓ | | ✓ |
 | IMU | ✓ | | ✓ |
 | Vehicle | | ✓ (as its vehicle profile allows) | ✓ |
-| Power | battery or USB | vehicle supply | either |
+| Power | the battery on battery builds | vehicle supply | either |
 
 ---
 
