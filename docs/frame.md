@@ -284,7 +284,7 @@ A device accepts **one connection at a time**, and stops advertising while conne
 
 - A receiving device's operating system should only ask to pair when an app first touches a protected characteristic. Apps that only read the frame never touch Control, so they should never see a pairing prompt.
 - Gnimu devices have no screen or buttons, so pairing uses BLE "Just Works": one tap on the receiver's prompt, and no PIN. After that the receiver is bonded and should reconnect silently.
-- Just Works on its own would let any receiver pair. A device will accept **new** bonds only during a short [bonding window](#bonding) after power up, or when explicitly asked. A receiver already bonded can use Control at any time, but a new one has to pair while the device's owner is plainly in control of it.
+- Just Works on its own would let any receiver pair. A device will accept **new** bonds only during a short [bonding window](#bonding): after power up when it has no bonds yet, or when explicitly asked. A receiver already bonded can use Control at any time, but a new one has to pair while the device's owner is plainly in control of it.
 
 ### Schema
 
@@ -370,9 +370,25 @@ A device with a Console gives these commands these meanings, and lists the ones 
 | `E`, `E n` | `"E"`, `"E 10"` | The event log, or the last *n* events |
 | `V` | `"V"` | Version and settings |
 | `P` | `"P"` | Protocol setup for an app |
+| `S` | `"S"` | [Bond status](#bond-status), for a device with [Control](#control) |
 | a number *n* | `"20"` | [Live status](#live-status) |
 
-Other commands are device-specific, and documented by that device. The text of a reply is for people: its content and layout may change between firmware versions.
+Other commands are device-specific, and documented by that device. The text of a reply is for people: its content and layout may change between firmware versions. `S` is the exception, with fixed wording for apps to read.
+
+#### Bond status
+
+`S` tells a client whether it's bonded without touching Control, so asking never brings up the phone's pairing prompt. The device tells from the client's identity address, which its private address resolves to once a bond is kept for it, so no encryption is needed. Its reply is one line:
+
+```
+> S
+not bonded - bonding window open for 87 s, 1 of 3 bonds kept
+```
+
+- `bonded - ` or `not bonded - `: whether the device keeps a bond for this client.
+- `bonding window open for n s` (the seconds left) or `bonding window closed`.
+- `, k of m bonds kept`: the bonds kept, and the most the device keeps.
+
+Over the device's USB console, where there's no client, the line starts at the bonding window. The answer is the device's side of the bond: if the receiver has deleted its own half, `S` still says `bonded` until the receiver next uses Control and has to pair again. With it a client can offer the next step: nothing when bonded; pairing (by turning on Control's notifications) while the window is open; otherwise `B`, or with every bond slot taken `U`, from a phone that's already bonded.
 
 #### Live status
 
@@ -382,7 +398,7 @@ A number *n* is first answered with an acknowledgement (`> 60` for `60`). Up to 
 
 Commands that change the device: restart, System OFF, clearing counters, and managing bonds. It works like the [Console](#console), but only over an encrypted, bonded connection (see [Security](#security)), and its replies are short and fixed, for software to act on.
 
-- **Bonded only.** Writing to Control, or turning on its notifications, requires an encrypted connection with a bonded client. An unbonded client gets the ATT error *Insufficient Authentication*, which makes the phone's operating system offer to pair. Pairing succeeds only while the device's [bonding window](#bonding) is open.
+- **Bonded only.** Writing to Control, or turning on its notifications, requires an encrypted connection with a bonded client. A client that hasn't paired gets the ATT error *Insufficient Authentication*, which makes the phone's operating system offer to pair. A bond is made only while the device's [bonding window](#bonding) is open; a client that isn't bonded gets `error not bonded` for every command.
 - **Commands** are written as UTF-8 text, one command per write, in the Console's form: a command letter, optionally followed by a space and a number. Upper or lower case; a trailing CR or LF is ignored. The letters are the same as on the device's USB console, so `R` restarts the device from either.
 - **Replies** are notifications on Control, framed as on the Console: the `> ` line naming the command, the result, and `0x04`. The result is exactly one of:
 
@@ -408,12 +424,12 @@ A device with Control gives these commands these meanings, and lists the ones it
 | `R` | Restart the device | `ok`, then the device restarts |
 | `O` | Enter System OFF, on devices that have it; it stays off until its switch or USB is cycled | `ok`, then the device turns off |
 | `C` | Clear the statistics counters, so the next diagnostics report covers only what happens from now on | `ok` |
-| `B` | Open the [bonding window](#bonding), so another phone can pair | `ok` |
-| `U` | Forget every bond, including this client's | `confirm`; repeated, `ok`, then the device disconnects |
+| `B` | Open the [bonding window](#bonding), so another phone can pair | `ok`, or `error no room for another bond` when every bond slot is taken |
+| `U` | Forget every bond except this client's | `confirm`; repeated, `ok` |
 
 Other commands are device-specific and documented by that device, such as Gnimu's `T` (re-trim the IMU) and `G` (reset the GNSS receiver). Changing settings, such as the frame rate, isn't defined yet.
 
-**A command that ends the connection replies first.** For `R`, `O` and a confirmed `U`, the device sends the whole reply, then waits at least 250 ms before acting, so the client receives it. The client should then expect the disconnect, not treat it as a fault.
+**A command that ends the connection replies first.** For `R` and `O`, the device sends the whole reply, then waits at least 250 ms before acting, so the client receives it. The client should then expect the disconnect, not treat it as a fault.
 
 #### Confirming
 
@@ -421,9 +437,9 @@ A command that erases something (`U`, and device-specific ones such as Gnimu's `
 
 #### Bonding
 
-The bonding window is when a device accepts a **new** bond. It opens for 2 minutes when the device powers up, and again when asked: by `B` over Control from a client that's already bonded, or from the device's USB console. Outside it, the device rejects pairing requests. A client that's already bonded can use Control at any time.
+The bonding window is when a device accepts a **new** bond. It opens for 2 minutes when the device powers up with no bonds, and otherwise only when asked: by `B` over Control from a client that's already bonded, or from the device's USB console. It closes after 2 minutes, or as soon as a new bond is made, so each opening lets in one receiver. Outside it, the device makes no new bond: depending on its BLE stack, it either rejects the pairing request or pairs without bonding, so nothing is kept on either side and Control answers `error not bonded`. A client that's already bonded can use Control at any time.
 
-How many bonds a device keeps is its own business, as long as it keeps at least four. When it has no room left, it refuses new bonds until bonds are cleared, by `U` or from the USB console, rather than silently replacing one.
+How many bonds a device keeps is its own business, as long as it keeps at least three. When it has no room left, it doesn't open the window, and `B` gets `error no room for another bond`, until bonds are cleared; it never silently replaces one. `U` over Control makes room while keeping the receiver that sends it; the USB console's `U` clears every bond. A receiver whose bond was forgotten still holds its own half, and must remove it (on iOS, Forget This Device) before it can pair again.
 
 ### Other transports
 
