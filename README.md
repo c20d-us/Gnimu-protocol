@@ -39,15 +39,15 @@ The full specification, with every field, the axis and sign conventions, the BLE
 ## Repo layout
 
 ```
-spec/frame-v1.json       The source of truth: every field's offset, type, scale and unit
-docs/frame.md            The specification (its field tables are generated from the JSON)
+spec/frame-v1.json       The source of truth: every field's offset, type, scale and unit, and the BLE UUIDs
+docs/frame.md            The specification (its field and UUID tables are generated from the JSON)
 include/gnimu_frame/     C++11 reference encoder and decoder, for firmware and host tools
   frame_v1.h             Encoder and Decoder classes (hand-written)
-  layout_v1.h            Offsets, types, scales and fill bits (generated)
+  layout_v1.h            Offsets, types, scales, fill bits and BLE UUIDs (generated)
 Package.swift            The Swift reference as a package: for `swift test`, or as a dependency
 swift/Sources/GnimuFrame/  Swift reference decoder, for apps
   FrameV1.swift          Frame decoder (hand-written)
-  LayoutV1.swift         Offsets, types, scales and fill bits (generated)
+  LayoutV1.swift         Offsets, types, scales, fill bits and BLE UUIDs (generated)
 swift/Tests/GnimuFrameTests/  Swift tests against the vectors (VectorsV1.swift is generated)
 tools/
   gnimu_frame.py         Python reference encoder and decoder
@@ -59,7 +59,7 @@ tests/                   Python and C++ tests against the vectors; run.sh runs a
 ## Changing the spec
 
 1. Edit [`spec/frame-v1.json`](spec/frame-v1.json), and the prose in [`docs/frame.md`](docs/frame.md) if needed.
-2. Run `tools/generate.py`. It validates the layout (no gaps or overlaps, each block's fields numbered in order, within the length cap) and regenerates the C++ layout header and test data, the Swift layout and test data, and the doc's field tables.
+2. Run `tools/generate.py`. It validates the layout (no gaps or overlaps, each block's fields numbered in order, within the length cap) and regenerates the C++ layout header and test data, the Swift layout and test data, and the doc's field and UUID tables.
 3. If the change alters any vector's bytes, run `tools/generate.py --update-vectors` and check the new hex is what you intended. The vectors are the fixed reference both encoders are tested against, so they only change on purpose.
 4. Run `tests/run.sh`.
 

@@ -4,6 +4,46 @@
   "status": "in progress",
   "frame_bytes": 115,
   "field_count": 48,
+  "ble": {
+    "service": "9074beb4-2f1a-4b5f-9818-fe2d2277ef05",
+    "characteristics": [
+      {
+        "key": "frame",
+        "name": "Frame, v1",
+        "uuid": "0752d3c3-ceaf-462f-a944-bcc06c57284b",
+        "properties": "Notify, Read",
+        "required": true
+      },
+      {
+        "key": "schema",
+        "name": "Schema",
+        "uuid": "1c9b3945-10eb-4fd0-a5a4-b9d80842380d",
+        "properties": "Read",
+        "required": true
+      },
+      {
+        "key": "device_info",
+        "name": "Device info",
+        "uuid": "6d0adfef-8218-488a-a5f9-1ba05f422c22",
+        "properties": "Read",
+        "required": true
+      },
+      {
+        "key": "console",
+        "name": "Console",
+        "uuid": "10c6ca42-2889-4c3e-aa00-25211918ec8f",
+        "properties": "Write, Write without response, Notify",
+        "required": false
+      },
+      {
+        "key": "control",
+        "name": "Control",
+        "uuid": "4a645ea2-aa0c-4854-9c5d-e8c60b38a3b1",
+        "properties": "Write, Notify",
+        "required": false
+      }
+    ]
+  },
   "types": {
     "u8": 1,
     "i16": 2,

@@ -259,6 +259,7 @@ Every device fills the header, and the power block if it can measure its supply.
 
 **Every Gnimu device uses the same UUIDs.** The product is in the advertised name and the Device Information Service, and what it provides is in its [schema](#schema), so the UUIDs don't need to vary, and an app set up for one Gnimu device works with any of them.
 
+<!-- generated:uuids -->
 | Item | UUID | Properties | Required |
 |---|---|---|---|
 | **Service** | `9074beb4-2f1a-4b5f-9818-fe2d2277ef05` | | Yes |
@@ -267,6 +268,7 @@ Every device fills the header, and the power block if it can measure its supply.
 | **Device info** | `6d0adfef-8218-488a-a5f9-1ba05f422c22` | Read | Yes |
 | **Console** | `10c6ca42-2889-4c3e-aa00-25211918ec8f` | Write, Write without response, Notify | No |
 | **Control** | `4a645ea2-aa0c-4854-9c5d-e8c60b38a3b1` | Write, Notify | No |
+<!-- /generated -->
 
 Every Gnimu device also provides the standard BLE **Device Information Service** (`0x180A`), described [below](#device-information-service).
 

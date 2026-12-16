@@ -14,7 +14,7 @@ Outputs:
     tests/vectors_v1.inc              the test vectors as C++ data
     swift/Sources/GnimuFrame/LayoutV1.swift        the same layout for Swift
     swift/Tests/GnimuFrameTests/VectorsV1.swift    the test vectors as Swift data
-    docs/frame.md                     the field tables between <!-- generated:... --> markers
+    docs/frame.md                     the field and UUID tables between <!-- generated:... --> markers
 
 The vectors' hex is only computed with --update-vectors, never silently: once
 committed, it's the fixed reference both encoders are tested against.
@@ -88,6 +88,10 @@ def validate(spec):
     assert offset == spec["frame_bytes"], "frame is %d bytes, says %d" % (offset, spec["frame_bytes"])
     assert offset <= MAX_FRAME_BYTES, "frame is %d bytes, over the %d cap" % (offset, MAX_FRAME_BYTES)
     assert total == spec["field_count"], "%d fields, says %d" % (total, spec["field_count"])
+    uuids = [spec["ble"]["service"]] + [c["uuid"] for c in spec["ble"]["characteristics"]]
+    for u in uuids:
+        assert re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", u), "bad UUID %r" % u
+    assert len(set(uuids)) == len(uuids), "a UUID appears twice"
 
 
 def layout_header(spec):
@@ -106,6 +110,13 @@ def layout_header(spec):
         "constexpr uint8_t kSpecVersion = %d;" % spec["version"],
         "constexpr size_t kFrameBytes = %d;" % spec["frame_bytes"],
         "constexpr uint8_t kFieldCount = %d;" % spec["field_count"],
+        "",
+        "// BLE UUIDs, the same on every Gnimu device",
+        'constexpr char kServiceUuid[] = "%s";' % spec["ble"]["service"],
+    ]
+    for c in spec["ble"]["characteristics"]:
+        out.append('constexpr char k%sUuid[] = "%s";' % (camel(c["key"]), c["uuid"]))
+    out += [
         "",
         "// Header",
     ]
@@ -150,6 +161,13 @@ def swift_layout(spec):
         "    public static let specVersion: UInt8 = %d" % spec["version"],
         "    public static let frameBytes = %d" % spec["frame_bytes"],
         "    public static let fieldCount = %d" % spec["field_count"],
+        "",
+        "    // BLE UUIDs, the same on every Gnimu device",
+        '    public static let serviceUUID = "%s"' % spec["ble"]["service"],
+    ]
+    for c in spec["ble"]["characteristics"]:
+        out.append('    public static let %sUUID = "%s"' % (lower_camel(c["key"]), c["uuid"]))
+    out += [
         "",
         "    // Header",
     ]
@@ -283,11 +301,20 @@ def md_header_table(spec):
     return "\n".join(rows)
 
 
+def md_uuid_table(spec):
+    rows = ["| Item | UUID | Properties | Required |", "|---|---|---|---|",
+            "| **Service** | `%s` | | Yes |" % spec["ble"]["service"]]
+    for c in spec["ble"]["characteristics"]:
+        rows.append("| **%s** | `%s` | %s | %s |" % (c["name"], c["uuid"], c["properties"], "Yes" if c["required"] else "No"))
+    return "\n".join(rows)
+
+
 def frame_md(spec, text):
     header_bytes = sum(size_of(spec, f) for f in spec["header"])
     sections = {"header": "*Offset 0, %d bytes.*\n\n%s" % (header_bytes, md_header_table(spec))}
     for b in spec["blocks"]:
         sections[b["key"]] = "*Offset %d, %d bytes.*\n\n%s" % (b["offset"], b["bytes"], md_table(spec, b))
+    sections["uuids"] = md_uuid_table(spec)
     sections["summary"] = "**Total: %d bytes: a %d-byte header and %d fields.**" % (
         spec["frame_bytes"], header_bytes, spec["field_count"])
 
