@@ -272,6 +272,8 @@ Every Gnimu device also provides the standard BLE **Device Information Service**
 
 The device advertises the service UUID. The advertised name is the device type plus its 10-digit device ID, such as `Gnimu 0301821570`.
 
+A device running another protocol (such as Gnimu's RaceBox mode) may still provide this service without Frame and Schema, for Device info, Console and Control. It then advertises that protocol's service instead of this one, and a client tells the mode from Frame being absent.
+
 ### One client at a time
 
 A device accepts **one connection at a time**, and stops advertising while connected. The sequence number therefore describes what that one client has received. When the client disconnects, the device advertises again.
@@ -284,7 +286,7 @@ A device accepts **one connection at a time**, and stops advertising while conne
 
 - A receiving device's operating system should only ask to pair when an app first touches a protected characteristic. Apps that only read the frame never touch Control, so they should never see a pairing prompt.
 - Gnimu devices have no screen or buttons, so pairing uses BLE "Just Works": one tap on the receiver's prompt, and no PIN. After that the receiver is bonded and should reconnect silently.
-- Just Works on its own would let any receiver pair. A device will accept **new** bonds only during a short [bonding window](#bonding): after power up when it has no bonds yet, or when explicitly asked. A receiver already bonded can use Control at any time, but a new one has to pair while the device's owner is plainly in control of it.
+- Just Works on its own would let any receiver pair. A device will accept **new** bonds only during a short [bonding window](#bonding): for 2 minutes after the device powers up, or when explicitly asked. A receiver already bonded can use Control at any time, but a new one has to pair while the device's owner is plainly in control of it.
 
 ### Schema
 
@@ -435,11 +437,13 @@ Other commands are device-specific and documented by that device, such as Gnimu'
 
 A command that erases something (`U`, and device-specific ones such as Gnimu's `G`) takes two writes. The first gets `confirm` and does nothing else. The same command again within 10 seconds goes ahead and gets `ok`. Any other command in between, or running out the 10 seconds, cancels it, and the next write of that command starts over. A client asks its user before sending the second.
 
+The device's USB console asks for the same: a command that takes two writes over Control takes two there too, within the same 10 seconds, and any other command in between cancels it. The first prints what the second will do. The two are held apart, so a first write over Control can't be confirmed on USB, or the other way round.
+
 #### Bonding
 
-The bonding window is when a device accepts a **new** bond. It opens for 2 minutes when the device powers up with no bonds, and otherwise only when asked: by `B` over Control from a client that's already bonded, or from the device's USB console. It closes after 2 minutes, or as soon as a new bond is made, so each opening lets in one receiver. Outside it, the device makes no new bond: depending on its BLE stack, it either rejects the pairing request or pairs without bonding, so nothing is kept on either side and Control answers `error not bonded`. A client that's already bonded can use Control at any time.
+The bonding window is when a device accepts a **new** bond. It opens for 2 minutes each time the device powers up, and otherwise only when asked: by `B` over Control from a client that's already bonded, or from the device's USB console. It closes after 2 minutes, or as soon as a new bond is made, so each opening lets in one receiver. Outside it, the device makes no new bond: depending on its BLE stack, it either rejects the pairing request or pairs without bonding, so nothing is kept on either side and Control answers `error not bonded`. A client that's already bonded can use Control at any time.
 
-How many bonds a device keeps is its own business, as long as it keeps at least three. When it has no room left, it doesn't open the window, and `B` gets `error no room for another bond`, until bonds are cleared; it never silently replaces one. `U` over Control makes room while keeping the receiver that sends it; the USB console's `U` clears every bond. A receiver whose bond was forgotten still holds its own half, and must remove it (on iOS, Forget This Device) before it can pair again.
+How many bonds a device keeps is its own business, as long as it keeps at least three. When it has no room left, it doesn't open the window, and `B` gets `error no room for another bond`, until bonds are cleared; it never silently replaces one. `U` over Control makes room while keeping the receiver that sends it; the USB console's `U`, sent twice, clears every bond. A receiver whose bond was forgotten still holds its own half, and must remove it (on iOS, Forget This Device) before it can pair again.
 
 ### Other transports
 
