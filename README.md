@@ -83,6 +83,12 @@ It checks the generated files are current, then runs the Python tests, the C++ t
 
 ---
 
+## Repository versioning
+
+This repository will use semantic versioning for tags and releases of the protocol spec. MAJOR versions are just that, v1 until there is another version that structurally changes the protocol. MINOR versions will be used when tooling or other items around the protocol are changed or updated, and where these changes do not alter the structure of the protocol frame or how it is consumed. PATCH versions will be used to indicate superficial changes such as changes to the documentation or READMEs.
+
+---
+
 ## License & Terms
 
 Copyright 2026 Chris Halstead. The specification, reference implementations, tools and test vectors are licensed under the [Apache License, Version 2.0](LICENSE). You can implement the protocol in any software, open or closed source, and the license includes a patent grant from contributors.
