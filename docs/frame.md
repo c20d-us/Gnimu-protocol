@@ -1,4 +1,4 @@
-# Gnimu protocol frame, v1 (in progress)
+# Gnimu protocol frame, v1
 
 ## The idea
 
