@@ -1,8 +1,5 @@
 # Gnimu protocol frame, v1 (in progress)
 
-> [!NOTE]
-> **In progress.** This is the telemetry frame definition for the whole Gnimu family of data acquisition devices: Gnimu (GNSS+IMU), Gnimu-CAN (vehicle data), and potentially an all-in-one device that merges them into one stream. v1 is complete enough to implement, and Gnimu-CAN is adopting it (Gnimu-CAN v0.1.0 sends an earlier 140-byte draft; see the [changelog](../CHANGELOG.md)), but v1 isn't published yet, so it can still change as Gnimu-CAN's implementation turns things up. The [versioning rules](#versioning) apply once v1 is released.
-
 ## The idea
 
 **One fixed layout, the same on every device.** Every field has one offset, type, scale and meaning, everywhere. E.g., Latitude is always at offset 6, RPM always at offset 64, etc. A device fills the blocks it's capable of, and sends every other field as 0.
@@ -460,9 +457,7 @@ To be defined if a device ever sends frames over something other than BLE, such 
 
 ## Versioning
 
-Once v1 is released:
-
-- **Any change to the frame is a new version** with a new frame characteristic UUID: adding, moving, resizing, re-scaling or removing a field, or changing the frame length. The frame has no spare bytes, so v1 never grows.
+- **Any structural change to the frame is a new version** with a new frame characteristic UUID: adding, moving, resizing, re-scaling or removing a field, or changing the frame length. The frame has no spare bytes, so v1 never grows.
 - **The schema, Device info, Console and Control** can gain keys and commands within v1, since clients ignore what they don't recognise.
 
-The service UUID never changes. The frame carries no version number: over BLE the frame characteristic's UUID is the version, and the schema's `v` repeats it. Off BLE, the [record](#other-transports) carries it.
+The service UUID never changes. The frame carries no version number. Over BLE the frame characteristic's UUID is the version, and the schema's `v` repeats it. Off BLE, the [record](#other-transports) carries it.
