@@ -9,7 +9,7 @@
 # Gnimu protocol: a telemetry frame for the Gnimu family
 
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
-[![Spec: v1 in progress](https://img.shields.io/badge/spec-v1%20in%20progress-orange.svg)](docs/frame.md)
+[![Spec: v1](https://img.shields.io/badge/spec-v1%20in%20progress-orange.svg)](docs/frame.md)
 [![Reference: C++11, Python and Swift](https://img.shields.io/badge/reference-C%2B%2B11%20%7C%20Python%20%7C%20Swift-00599C.svg)](#reference-implementations)
 
 The Gnimu protocol defines how Gnimu-family devices ([Gnimu](https://github.com/c20d-us/Gnimu), [Gnimu-CAN](https://github.com/c20d-us/Gnimu-CAN)) stream telemetry over BLE (Bluetooth Low Energy).
