@@ -1,7 +1,7 @@
 {
   "spec": "Gnimu protocol frame",
   "version": 1,
-  "status": "in progress",
+  "status": "released",
   "frame_bytes": 115,
   "field_count": 48,
   "ble": {

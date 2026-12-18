@@ -1,6 +1,18 @@
 # Changelog
 
-## v1 (in progress, unreleased)
+## 1.0.2 (2026-12-17)
+
+- Spec JSON: `status` is now `released`.
+- README: the spec badge no longer says "in progress", and the versioning section is in the present tense.
+- Changelog: v1 is listed under its releases, 1.0.0 and 1.0.1.
+
+## 1.0.1 (2026-12-17)
+
+- README: added the repository versioning policy.
+
+## 1.0.0 (2026-12-16)
+
+The first release of the v1 frame.
 
 - The Gnimu protocol frame: 115 bytes: a 6-byte header (device time, sequence, state), then GNSS, IMU, vehicle and power blocks holding 48 fields.
 - Nothing but fields, back to back. A missing field is 0. The frame characteristic's UUID is the version, and any change to the frame is a new version.

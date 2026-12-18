@@ -9,7 +9,7 @@
 # Gnimu protocol: a telemetry frame for the Gnimu family
 
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
-[![Spec: v1](https://img.shields.io/badge/spec-v1%20in%20progress-orange.svg)](docs/frame.md)
+[![Spec: v1](https://img.shields.io/badge/spec-v1-brightgreen.svg)](docs/frame.md)
 [![Reference: C++11, Python and Swift](https://img.shields.io/badge/reference-C%2B%2B11%20%7C%20Python%20%7C%20Swift-00599C.svg)](#reference-implementations)
 
 The Gnimu protocol defines how Gnimu-family devices ([Gnimu](https://github.com/c20d-us/Gnimu), [Gnimu-CAN](https://github.com/c20d-us/Gnimu-CAN)) stream telemetry over BLE (Bluetooth Low Energy).
@@ -85,7 +85,7 @@ It checks the generated files are current, then runs the Python tests, the C++ t
 
 ## Repository versioning
 
-This repository will use semantic versioning for tags and releases of the protocol spec. MAJOR versions are just that, v1 until there is another version that structurally changes the protocol. MINOR versions will be used when tooling or other items around the protocol are changed or updated, and where these changes do not alter the structure of the protocol frame or how it is consumed. PATCH versions will be used to indicate superficial changes such as changes to the documentation or READMEs.
+This repository uses semantic versioning for tags and releases of the protocol spec. MAJOR versions are just that, v1 until there is another version that structurally changes the protocol. MINOR versions are used when tooling or other items around the protocol are changed or updated, and where these changes do not alter the structure of the protocol frame or how it is consumed. PATCH versions are used to indicate superficial changes such as changes to the documentation or READMEs.
 
 ---
 
