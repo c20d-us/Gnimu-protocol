@@ -2,13 +2,12 @@
 
 ## The idea
 
-**One fixed layout, the same on every device.** Every field has one offset, type, scale and meaning, everywhere. E.g., Latitude is always at offset 6, RPM always at offset 64, etc. A device fills the blocks it's capable of, and sends every other field as 0.
+**One fixed layout, the same on every device.** Every field has an offset, type, scale and meaning. A device fills the blocks it's capable of, and sends every other field as 0.
 
 This makes one published table enough for everything:
 
-- **Apps with a byte-offset schema** (such as AutoX Data Logger's custom BLE sensor) are configured the same way for any Gnimu device.
+- **Apps with a byte-offset schema** are configured the same way for any Gnimu device.
 - **Gnimu tools** (such as Gnimu Monitor) parse one format.
-- **An all-in-one device** is just a device that fills every block. Nothing about the frame changes.
 
 It's built to what fixed-layout consumers can read, and nothing more: no validity flags, no spare bytes or multi-value packed bytes. Anything a Gnimu tool needs beyond the fields themselves comes from the [schema](#schema), which apps that only map fields never read.
 
@@ -29,7 +28,7 @@ These apply to the frame and every field, because any field may be mapped by an 
 
 ### Missing values
 
-A field the device doesn't have, or doesn't have right now, is **0**. Fixed-layout apps can't express "missing", and 0 is the least misleading placeholder.
+A field the device doesn't have, or doesn't have right now, is sent as **0**. Fixed-layout apps can't express "missing", and 0 is the least misleading placeholder.
 
 The frame doesn't say which zeros are real. Where that matters, a client can read it from elsewhere:
 
@@ -41,15 +40,11 @@ If a single field goes missing while its source works, such as one PID that a ca
 
 ### Data rate
 
-For a GNSS-capable device, the GNSS solution rate sets the pace. For non-GNSS devices, the rate of BLE frame emission is fixed by the configuration. While a client is subscribed:
+For a GNSS-capable device, the GNSS solution rate sets the frame emission pace. For non-GNSS devices, the rate of BLE frame emission is fixed by the configuration. While a client is subscribed:
 
 - **A device that fills the GNSS block sends one frame per GNSS solution,** as soon as the solution arrives, so the frame rate is the receiver's navigation rate. This is how every GNSS device behaves and what apps that record GNSS data expect. The IMU and vehicle blocks in each frame carry their latest values at the moment it's sent, whether their own source runs faster or slower. How a device arrives at that latest value (filtering, or averaging since the previous frame) is its own business, as with [filtering](#filtering).
 - **If GNSS solutions stop arriving, the device stops sending.** For lap timing, IMU and vehicle data without GNSS are of no use, so a GNSS device never sends frames paced by its own clock. A receiver without a fix still produces a solution every period, so "no fix yet" doesn't stop frame emission. The fix-type field indicates whether a solution is valid.
 - **A device without GNSS** sends at a fixed rate of its own choosing, whether or not anything has changed, with each field carrying its latest value.
-
-The frame isn't meant for data that genuinely needs a very high emission rate, such as an IMU's full sample rate.
-
-At 115 bytes and an emission rate of 30 Hz, the frame is about 3.5 kB/s.
 
 ### Fitting in one notification
 
@@ -214,7 +209,7 @@ Standard channels with fixed meanings, regardless of whether the source is an OB
 | 24 | 109 | i16 | 1 | Gear | −1 reverse, 0 neutral, 1 … | — |
 <!-- /generated -->
 
-**Mode 0x01 PID** names the OBD-II Service 0x01 PID that measures the same quantity, to pin down what a field means. It isn't necessarily where the value comes from. A manufacturer identifier or a value read off the bus fills the same field. The units match, though the resolution may not. Fields marked with "—" have no Service 0x01 equivalent and can come only from manufacturer data.
+**Mode 0x01 PID** names the OBD-II Service 0x01 PID that measures the same quantity, to pin down what a field means. It isn't necessarily where the value comes from. A manufacturer identifier or a value read off the bus can fill the same field. Fields marked with "—" have no Service 0x01 equivalent and can come only from manufacturer data (either Service 0x22 or direct CAN message).
 
 **Boost** is the value directly reported by the vehicle (if available), or a value computed from manifold and barometric pressure values.
 
@@ -240,7 +235,7 @@ Standard channels with fixed meanings, regardless of whether the source is an OB
 
 ### Which device fills what
 
-Every device fills the header, and the power block if it can measure its supply. The schema's `fill` says which blocks it fills, and which of their fields.
+Every device fills the header, and the power block if it can measure its supply. The schema's `fill` says which blocks it fills, and which fields within those blocks are filled.
 
 | | Gnimu | Gnimu-CAN | All-in-one |
 |---|---|---|---|
@@ -248,13 +243,13 @@ Every device fills the header, and the power block if it can measure its supply.
 | GNSS | ✓ | | ✓ |
 | IMU | ✓ | | ✓ |
 | Vehicle | | ✓ (as its vehicle profile allows) | ✓ |
-| Power | the battery on battery builds | vehicle supply | either |
+| Power | the battery on battery-powered builds | vehicle supply | either |
 
 ---
 
 ## Service and characteristics
 
-**Every Gnimu device uses the same UUIDs.** The product is in the advertised name and the Device Information Service, and what it provides is in its [schema](#schema), so the UUIDs don't need to vary, and an app set up for one Gnimu device works with any of them.
+**Every Gnimu device uses the same UUIDs.** Product details are in the advertised name and the Device Information Service, and what a device provides is in its [schema](#schema), so the UUIDs don't need to vary.
 
 <!-- generated:uuids -->
 | Item | UUID | Properties | Required |
@@ -271,11 +266,11 @@ Every Gnimu device also provides the standard BLE **Device Information Service**
 
 The device advertises the service UUID. The advertised name is the device type plus its 10-digit device ID, such as `Gnimu 0301821570`.
 
-A device running another protocol (such as Gnimu's RaceBox mode) may still provide this service without Frame and Schema, for Device info, Console and Control. It then advertises that protocol's service instead of this one, and a client tells the mode from Frame being absent.
+A device running another protocol (such as Gnimu's RaceBox emulation mode) may still provide this service without Frame and Schema, for Device info, Console and Control. It then advertises that protocol's service instead of this one, and a client tells the mode from Frame being absent.
 
 ### One client at a time
 
-A device accepts **one connection at a time**, and stops advertising while connected. The sequence number therefore describes what that one client has received. When the client disconnects, the device advertises again.
+A device accepts **one connection at a time**, and stops advertising while connected. When the client disconnects, the device advertises again.
 
 ### Security
 
@@ -285,11 +280,11 @@ A device accepts **one connection at a time**, and stops advertising while conne
 
 - A receiving device's operating system should only ask to pair when an app first touches a protected characteristic. Apps that only read the frame never touch Control, so they should never see a pairing prompt.
 - Gnimu devices have no screen or buttons, so pairing uses BLE "Just Works": one tap on the receiver's prompt, and no PIN. After that the receiver is bonded and should reconnect silently.
-- Just Works on its own would let any receiver pair. A device will accept **new** bonds only during a short [bonding window](#bonding): for 2 minutes after the device powers up, or when explicitly asked. A receiver already bonded can use Control at any time, but a new one has to pair while the device's owner is plainly in control of it.
+- Just Works on its own would let any receiver pair. A device will accept **new** bonds only during a short [bonding window](#bonding), for 2 minutes after the device powers up, or when explicitly asked. A receiver already bonded can use Control at any time, but a new one has to pair while the device's owner is plainly in control of it.
 
 ### Schema
 
-The layout is fixed, so the schema only has to say what varies by device: which fields it fills and its frame rate. It's compact UTF-8 JSON, at most 512 bytes (one BLE long read):
+The layout is fixed, so the schema only has to describe what varies by device: which fields it fills and its expected frame rate. It's compact UTF-8 JSON, at most 512 bytes (one BLE long read):
 
 ```json
 {"v":1,"d":"Gnimu-CAN","r":20,
@@ -303,11 +298,11 @@ The layout is fixed, so the schema only has to say what varies by device: which 
 | `r` | Frame rate, in Hz: the GNSS navigation rate on a device that fills the GNSS block, the fixed frame rate otherwise |
 | `fill` | A **fill mask** per block the device fills, keyed by block name (`gnss`, `imu`, `vehicle`, `power`): bit *n* is set when the device provides the block's field on bit *n*, as the [tables](#blocks) number them. Blocks the device doesn't fill are left out. |
 
-A field whose fill bit is clear is one the device never provides, so its 0 means nothing. A field whose fill bit is set is one the device provides, and its 0 is a value, or the field is [missing right now](#missing-values). In the example, a Gnimu-CAN device fills engine speed and throttle position (vehicle bits 0 and 1, so 3) and the supply voltage (power bit 0).
+A field whose fill bit is clear is one the device never provides, so a 0 means nothing. A field whose fill bit is set is one the device provides, and 0 is either a value or the field is [missing right now](#missing-values). In the example, a Gnimu-CAN device fills engine speed and throttle position (vehicle bits 0 and 1, so 3) and the supply voltage (power bit 0).
 
-Fill masks describe the device as it's currently set up, not just its build: a device may clear bits for fields it has found unavailable, such as PIDs a car doesn't support.
+Fill masks describe the device as it's currently set up, not just how it was built. A device may clear bits for fields it has found unavailable, such as PIDs that a car doesn't support.
 
-A device's console can print the same information as an app-setup table: the service and frame UUIDs, the packet length, and the offset, type and scale of each field it fills.
+A device's console can print this information as an app-setup table: the service and frame UUIDs, the packet length, and the offset, type and scale of each field it fills.
 
 ### Device info
 
@@ -347,7 +342,7 @@ The standard BLE service `0x180A`, which generic BLE tools (nRF Connect, LightBl
 | Firmware Revision | `0x2A26` | The firmware version, such as `0.1.0` |
 | Hardware Revision | `0x2A27` | The board and hardware profile, such as `XIAO ESP32C6, 12V carrier v1.0` |
 
-A device that also emulates another protocol (such as with Gnimu's RaceBox mode) may have to fill these with that protocol's expected values while it's in that mode. A device can only have one Device Information Service, so it always describes the mode the device is in.
+A device that also emulates another protocol (such as with Gnimu's RaceBox emulation mode) may have to fill these with that protocol's expected values while it's in that mode. A device can only have one Device Information Service, so it always describes the mode the device is in.
 
 ### Console
 
@@ -440,7 +435,7 @@ The device's USB console asks for the same: a command that takes two writes over
 
 #### Bonding
 
-The bonding window is when a device accepts a **new** bond. It opens for 2 minutes each time the device powers up, and otherwise only when asked: by `B` over Control from a client that's already bonded, or from the device's USB console. It closes after 2 minutes, or as soon as a new bond is made, so each opening lets in one receiver. Outside it, the device makes no new bond: depending on its BLE stack, it either rejects the pairing request or pairs without bonding, so nothing is kept on either side and Control answers `error not bonded`. A client that's already bonded can use Control at any time.
+The bonding window is when a device accepts a **new** bond. It opens for 2 minutes each time the device powers up, and otherwise only when asked by `B` over Control from a client that's already bonded, or from the device's USB console. It closes after 2 minutes, or as soon as a new bond is made, so each opening lets in one receiver. Outside it, the device makes no new bond. Depending on its BLE stack, it either rejects the pairing request or pairs without bonding, so nothing is kept on either side and Control answers `error not bonded`. A client that's already bonded can use Control at any time.
 
 How many bonds a device keeps is its own business, as long as it keeps at least three. When it has no room left, it doesn't open the window, and `B` gets `error no room for another bond`, until bonds are cleared; it never silently replaces one. `U` over Control makes room while keeping the receiver that sends it; the USB console's `U`, sent twice, clears every bond. A receiver whose bond was forgotten still holds its own half, and must remove it (on iOS, Forget This Device) before it can pair again.
 
